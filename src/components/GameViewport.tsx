@@ -239,7 +239,7 @@ export const GameViewport: React.FC<Props> = ({
     // Cut bushes / break pots / activate pedestals with AABB check
     propsRef.current = propsRef.current.map(prop => {
       if (!prop.destroyed && physicsEngine.checkAABBRaw(hitX - 16, hitY - 16, 32, 32, prop.x - 10, prop.y - 10, 20, 20)) {
-        if (prop.type === 'chest') {
+        if ((prop.type as string) === 'chest') {
           if (!(prop as any).opened) {
             soundEngine.playChimeSFX();
             screenEffects.triggerFlash('#FFFFFF', 0.3, 0.2);
