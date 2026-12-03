@@ -162,6 +162,27 @@ export const GameViewport: React.FC<Props> = ({
         { id: 'p3', x: cx + 160, y: cy - 80, type: 'pot', destroyed: false },
         { id: 'p4', x: cx + 200, y: cy - 80, type: 'bush', destroyed: false }
       ];
+      const objDoc = (bejsonEngine as any).getDocument?.('objects');
+      if (objDoc && Array.isArray(objDoc.Fields) && Array.isArray(objDoc.Values)) {
+        const slugI = objDoc.Fields.findIndex((f: any) => f.name === 'obj_slug_code');
+        const nameI = objDoc.Fields.findIndex((f: any) => f.name === 'obj_display_name');
+        const xI = objDoc.Fields.findIndex((f: any) => f.name === 'obj_tile_coord_x_index');
+        const yI = objDoc.Fields.findIndex((f: any) => f.name === 'obj_tile_coord_y_index');
+        for (const row of objDoc.Values) {
+          const oSlug = String(row[slugI] || '');
+          if (oSlug === 'ped_crossbow' || oSlug.startsWith('chest_tunic_')) {
+            propsRef.current.push({
+              id: oSlug,
+              x: (Number(row[xI]) || 32) * 16,
+              y: (Number(row[yI]) || 24) * 16,
+              type: oSlug === 'ped_crossbow' ? 'pedestal' : 'chest',
+              destroyed: false,
+              itemId: oSlug === 'ped_crossbow' ? 'shadow_crossbow' : oSlug,
+              title: String(row[nameI] || oSlug),
+            } as any);
+          }
+        }
+      }
     } else if (levelSlug === 'shadow_cave') {
       // Shadow Cave (Home Base) 4-Quadrant Supply Pots
       propsRef.current = [
@@ -204,12 +225,12 @@ export const GameViewport: React.FC<Props> = ({
     const varIdx = swordVariationRef.current % 3;
     swordVariationRef.current = (swordVariationRef.current + 1) % 3;
 
-    slashAnimRef.current = { x: px, y: py, dir, timer: 14, maxTimer: 14, variation: varIdx };
-    swordCooldownRef.current = 16;
+    slashAnimRef.current = { x: px, y: py, dir, timer: 18, maxTimer: 18, variation: varIdx };
+    swordCooldownRef.current = 20;
 
     let hitX = px;
     let hitY = py;
-    const reach = 35; // Extended reach (+3 pixels)
+    const reach = 48; // Unified combat reach parity (48px across React/JS/Standalone)
     if (dir === 'UP') hitY -= reach;
     if (dir === 'DOWN') hitY += reach;
     if (dir === 'LEFT') hitX -= reach;
@@ -218,6 +239,14 @@ export const GameViewport: React.FC<Props> = ({
     // Cut bushes / break pots / activate pedestals with AABB check
     propsRef.current = propsRef.current.map(prop => {
       if (!prop.destroyed && physicsEngine.checkAABBRaw(hitX - 16, hitY - 16, 32, 32, prop.x - 10, prop.y - 10, 20, 20)) {
+        if (prop.type === 'chest') {
+          if (!(prop as any).opened) {
+            soundEngine.playChimeSFX();
+            screenEffects.triggerFlash('#FFFFFF', 0.3, 0.2);
+            return { ...prop, opened: true } as any;
+          }
+          return prop;
+        }
         if (prop.type === 'pedestal') {
           if (prop.itemId) {
             shadowEngine.setSelectedYItem(prop.itemId);
@@ -272,7 +301,7 @@ export const GameViewport: React.FC<Props> = ({
     const px = bejsonEngine.playerX;
     const py = bejsonEngine.playerY;
 
-    spinAnimRef.current = { x: px, y: py, timer: 18, maxTimer: 18 };
+    spinAnimRef.current = { x: px, y: py, timer: 20, maxTimer: 20 };
 
     // Damage surrounding enemies with 360° Vector Knockback
     enemiesRef.current = enemiesRef.current.map(enemy => {

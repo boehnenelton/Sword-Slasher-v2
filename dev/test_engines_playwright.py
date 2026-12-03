@@ -61,7 +61,7 @@ def run_tests():
         browser = launch_sync(playwright_instance, headless=True)
         context = browser.new_context(viewport={"width": 480, "height": 860})
         page = context.new_page()
-        monitor_root = os.environ.get("PLAYWRIGHT_MONITOR_ROOT", "/storage/emulated/0/Admin/System/playwright_monitor")
+        monitor_root = os.environ.get("PLAYWRIGHT_MONITOR_ROOT", os.path.join(REPO_ROOT, "dev", "playwright_monitor"))
         if os.path.isdir(monitor_root) and monitor_root not in sys.path:
             sys.path.insert(0, monitor_root)
         try:

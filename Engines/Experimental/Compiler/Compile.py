@@ -89,7 +89,7 @@ def compile_bejson_datasets():
 
     single_bundle_payload = {
         "Format": "BEJSON",
-        "Format_Version": "104a",
+        "Format_Version": "105a",
         "Format_Creator": "Elton Boehnen",
         "Schema_Name": "Unified Flask Engine Data Bundle",
         "Schema_Version": "1.0.0",
@@ -624,6 +624,71 @@ def compile_bejson_datasets():
 
     inventoryState.setSlot(0, {{ itemId: 'shadow_boomerang', unlocked: true, tier: 1 }});
     inventoryState.setSlot(1, {{ itemId: 'dark_bow', unlocked: true, tier: 1 }});
+    inventoryState.setSlot(2, {{ itemId: 'shadow_crossbow', unlocked: true, tier: 1 }});
+
+    const SWORD_TIERS = {{
+      shadow_short_sword: {{ tier: 1, damage: 15, name: 'Shadow Short Sword', color: '#9CA3AF' }},
+      shadow_blade: {{ tier: 2, damage: 25, name: 'Shadow Blade', color: '#E5E7EB' }},
+      obsidian_greatsword: {{ tier: 3, damage: 40, name: 'Obsidian Greatsword', color: '#DE2626' }},
+      ganon_doom_blade: {{ tier: 4, damage: 60, name: 'Ganon Doom Blade', color: '#7C3AED' }}
+    }};
+    let activeSwordSlug = 'shadow_short_sword';
+
+    const TUNIC_TIERS = {{
+      shadow_tunic: {{ tier: 1, mult: 1.00, tunicColor: '#111111', trimColor: '#DE2626', name: 'Shadow Tunic' }},
+      cobalt_mail_tunic: {{ tier: 2, mult: 0.75, tunicColor: '#2563EB', trimColor: '#93C5FD', name: 'Cobalt Mail Tunic' }},
+      crimson_blood_mail: {{ tier: 3, mult: 0.50, tunicColor: '#DE2626', trimColor: '#FCA5A5', name: 'Crimson Blood Mail' }},
+      void_sovereign_mail: {{ tier: 4, mult: 0.30, tunicColor: '#6D28D9', trimColor: '#E9D5FF', name: 'Void Sovereign Mail' }}
+    }};
+    let activeTunicSlug = 'shadow_tunic';
+
+    function drawSpriteFrame(img, frameW, frameH, frameIdx, dx, dy, dw, dh) {{
+      if (!img || !img.complete) return false;
+      const natW = img.naturalWidth || img.width || 0;
+      const natH = img.naturalHeight || img.height || 0;
+      if (natW <= 0 || natH <= 0) return false;
+      if (natW > frameW) {{
+        const cols = Math.max(1, Math.floor(natW / frameW));
+        const sx = (Math.abs(Math.floor(frameIdx)) % cols) * frameW;
+        const sh = Math.min(frameH, natH);
+        ctx.drawImage(img, sx, 0, frameW, sh, dx, dy, dw, dh);
+      }} else {{
+        ctx.drawImage(img, dx, dy, dw, dh);
+      }}
+      return true;
+    }}
+
+    function _playTone(type, startHz, endHz, durSec, gainVal) {{
+      try {{
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        const ac = window.__SHADOW_AC__ || (window.__SHADOW_AC__ = new AC());
+        if (ac.state === 'suspended') ac.resume().catch(() => {{}});
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(startHz, ac.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, endHz), ac.currentTime + durSec);
+        g.gain.setValueAtTime(gainVal, ac.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + durSec);
+        osc.connect(g); g.connect(ac.destination);
+        osc.start(); osc.stop(ac.currentTime + durSec);
+      }} catch (e) {{}}
+    }}
+
+    function playTieredWhoosh(tier) {{
+      const freqs = {{ 1: [620, 210, 0.11], 2: [540, 170, 0.13], 3: [420, 120, 0.16], 4: [340, 85, 0.19] }};
+      const cfg = freqs[tier] || freqs[1];
+      _playTone('sawtooth', cfg[0], cfg[1], cfg[2], 0.18);
+    }}
+
+    function playHurtSfx() {{
+      _playTone('square', 280, 90, 0.16, 0.22);
+    }}
+
+    function playStunSfx() {{
+      _playTone('triangle', 320, 140, 0.15, 0.20);
+    }}
     inventoryState.setEquippedYItem('shadow_boomerang');
     let activeYItem = inventoryState.equippedYItemId || 'shadow_boomerang';
     let isDebugMode = false;
@@ -680,7 +745,16 @@ def compile_bejson_datasets():
           {{ id: 'p1', x: px - 160, y: py - 60, type: 'pot', destroyed: false }},
           {{ id: 'p2', x: px - 200, y: py - 60, type: 'bush', destroyed: false }},
           {{ id: 'p3', x: px + 160, y: py - 60, type: 'pot', destroyed: false }},
-          {{ id: 'p4', x: px + 200, y: py - 60, type: 'bush', destroyed: false }}
+          {{ id: 'p4', x: px + 200, y: py - 60, type: 'bush', destroyed: false }},
+          {{ id: 'ped_sword_t1', x: px - 150, y: py - 240, type: 'pedestal', pedestalKind: 'sword', destroyed: false, itemId: 'shadow_short_sword', icon: '🗡️', title: 'T1 FIGHTER' }},
+          {{ id: 'ped_sword_t2', x: px - 50, y: py - 240, type: 'pedestal', pedestalKind: 'sword', destroyed: false, itemId: 'shadow_blade', icon: '⚔️', title: 'T2 SHADOW' }},
+          {{ id: 'ped_sword_t3', x: px + 50, y: py - 240, type: 'pedestal', pedestalKind: 'sword', destroyed: false, itemId: 'obsidian_greatsword', icon: '🗡️', title: 'T3 OBSIDIAN' }},
+          {{ id: 'ped_sword_t4', x: px + 150, y: py - 240, type: 'pedestal', pedestalKind: 'sword', destroyed: false, itemId: 'ganon_doom_blade', icon: '🔥', title: 'T4 DOOM' }},
+          {{ id: 'ped_crossbow', x: px + 40, y: py - 160, type: 'pedestal', pedestalKind: 'item', destroyed: false, itemId: 'shadow_crossbow', icon: '🏹', title: 'DARK XBOW' }},
+          {{ id: 'chest_tunic_t1', x: px - 150, y: py + 120, type: 'chest', destroyed: false, opened: false, revealTimer: 0, itemId: 'shadow_tunic', title: 'T1 SHADOW' }},
+          {{ id: 'chest_tunic_t2', x: px - 50, y: py + 120, type: 'chest', destroyed: false, opened: false, revealTimer: 0, itemId: 'cobalt_mail_tunic', title: 'T2 COBALT' }},
+          {{ id: 'chest_tunic_t3', x: px + 50, y: py + 120, type: 'chest', destroyed: false, opened: false, revealTimer: 0, itemId: 'crimson_blood_mail', title: 'T3 CRIMSON' }},
+          {{ id: 'chest_tunic_t4', x: px + 150, y: py + 120, type: 'chest', destroyed: false, opened: false, revealTimer: 0, itemId: 'void_sovereign_mail', title: 'T4 VOID' }}
         ];
         enemies = [
           {{ id: 'e1', type: 'guard', x: px - 120, y: py - 120, hp: 60, maxHp: 60, attack: 15, hurtTime: 0, knockback: {{ vx: 0, vy: 0 }}, aiState: 'PATROL', aiTimer: 60, targetX: px - 120, targetY: py - 120, chargeVx: 0, chargeVy: 0, patrolVx: 0, patrolVy: 0 }},
@@ -1194,6 +1268,14 @@ def compile_bejson_datasets():
     }}
 
     function executeYItem() {{
+      if (activeYItem === 'shadow_crossbow') {{
+        const dirVec = playerFacing === 'UP' ? {{ x: 0, y: -1 }} : playerFacing === 'DOWN' ? {{ x: 0, y: 1 }} : playerFacing === 'LEFT' ? {{ x: -1, y: 0 }} : {{ x: 1, y: 0 }};
+        _playTone('square', 780, 190, 0.12, 0.22);
+        if (typeof otherProjectiles !== 'undefined') {{
+          otherProjectiles.push({{ type: 'crossbow_bolt', x: px + dirVec.x * 14, y: py + dirVec.y * 14, vx: dirVec.x * 9.5, vy: dirVec.y * 9.5, timer: 42, damage: 45 }});
+        }}
+        return;
+      }}
       isSheathed = false;
       const isSwordBusy = bHeldTime > 0 || isCharging || (slashAnim && slashAnim.timer > 0) || swordCooldown > 0;
       inventoryState.setSwordLockout(isSwordBusy);
@@ -1782,7 +1864,7 @@ def compile_bejson_datasets():
           const sprKey = e.type === 'guard' ? 'guard_sheet' : 'slime_sheet';
           const img = spriteImages[sprKey];
           if (img && img.complete) {{
-            ctx.drawImage(img, e.x - 16, e.y - 16, 32, 32);
+            drawSpriteFrame(img, 32, 32, Math.floor((typeof tickCount !== 'undefined' ? tickCount : 0) / 12), e.x - 16, e.y - 16, 32, 32);
           }} else {{
             ctx.fillStyle = e.hurtTime > 0 ? '#ffffff' : (e.type === 'guard' ? '#2563eb' : '#16a34a');
             ctx.fillRect(e.x - 10, e.y - 10, 20, 20);
@@ -1849,7 +1931,8 @@ def compile_bejson_datasets():
 
           const linkImg = spriteImages['shadow_link_sheet'];
           if (linkImg && linkImg.complete && !isHurt) {{
-            ctx.drawImage(linkImg, px - 16, py - 16, 32, 32);
+            const _fBase = playerFacing === 'DOWN' ? 0 : (playerFacing === 'UP' ? 4 : (playerFacing === 'LEFT' ? 8 : 12));
+            drawSpriteFrame(linkImg, 32, 32, _fBase + (Math.floor((typeof tickCount !== 'undefined' ? tickCount : 0) / 10) % 4), px - 16, py - 16, 32, 32);
           }} else {{
             ctx.fillStyle = isHurt ? '#ffffff' : '#000000'; ctx.fillRect(px - 9, py - 10, 18, 20);
             ctx.fillStyle = '#DE2626'; ctx.fillRect(px - 3, py, 6, 4);

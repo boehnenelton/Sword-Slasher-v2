@@ -8,27 +8,207 @@
   "Primary_Key_Field": "spr_uuid",
   "Type_Discriminator_Field": "spr_record_type",
   "Domain_Type_Field": "spr_animation_sheet_type",
-  "Records_Type": ["SpriteAssetManifest"],
+  "Records_Type": [
+    "SpriteAssetManifest"
+  ],
   "Fields": [
-    { "name": "spr_uuid", "type": "string", "required": true, "primary_key": true },
-    { "name": "spr_record_type", "type": "string", "required": true, "enum": ["SpriteAssetManifest"] },
-    { "name": "spr_animation_sheet_type", "type": "string", "required": true, "enum": ["DIRECTIONAL_4WAY", "STATIC_SINGLE", "SLASH_VFX_STRIP", "PROJECTILE_LOOP"] },
-    { "name": "spr_slug_code", "type": "string", "required": true },
-    { "name": "spr_frame_width_px", "type": "integer", "required": true },
-    { "name": "spr_frame_height_px", "type": "integer", "required": true },
-    { "name": "spr_total_frames_count", "type": "integer", "required": true },
-    { "name": "spr_walk_frame_duration_ms_metric", "type": "integer", "required": true },
-    { "name": "spr_attack_frame_duration_ms_metric", "type": "integer", "required": true },
-    { "name": "spr_palette_tint_hex", "type": "string", "required": true },
-    { "name": "spr_image_source_data_uri", "type": "string", "required": false },
-    { "name": "spr_created_utc_timestamp", "type": "string", "required": true }
+    {
+      "name": "spr_uuid",
+      "type": "string",
+      "required": true,
+      "primary_key": true
+    },
+    {
+      "name": "spr_record_type",
+      "type": "string",
+      "required": true,
+      "enum": [
+        "SpriteAssetManifest"
+      ]
+    },
+    {
+      "name": "spr_animation_sheet_type",
+      "type": "string",
+      "required": true,
+      "enum": [
+        "DIRECTIONAL_4WAY",
+        "STATIC_SINGLE",
+        "SLASH_VFX_STRIP",
+        "PROJECTILE_LOOP"
+      ]
+    },
+    {
+      "name": "spr_slug_code",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "spr_frame_width_px",
+      "type": "integer",
+      "required": true
+    },
+    {
+      "name": "spr_frame_height_px",
+      "type": "integer",
+      "required": true
+    },
+    {
+      "name": "spr_total_frames_count",
+      "type": "integer",
+      "required": true
+    },
+    {
+      "name": "spr_walk_frame_duration_ms_metric",
+      "type": "integer",
+      "required": true
+    },
+    {
+      "name": "spr_attack_frame_duration_ms_metric",
+      "type": "integer",
+      "required": true
+    },
+    {
+      "name": "spr_palette_tint_hex",
+      "type": "string",
+      "required": true
+    },
+    {
+      "name": "spr_image_source_data_uri",
+      "type": "string",
+      "required": false
+    },
+    {
+      "name": "spr_created_utc_timestamp",
+      "type": "string",
+      "required": true
+    }
   ],
   "Values": [
-    ["5f2bd77b-4cbb-49d7-9580-bd04e736fff4", "SpriteAssetManifest", "DIRECTIONAL_4WAY", "shadow_link_sheet", 32, 32, 16, 120, 80, "#DE2626", "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></svg>", "2026-10-25T21:04:00Z"],
-    ["80662083-3d23-4ea2-9d47-890cb96a61a0", "SpriteAssetManifest", "DIRECTIONAL_4WAY", "ganon_sheet", 48, 48, 8, 150, 100, "#DE2626", "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'><rect width='48' height='48' fill='none'/><rect x='8' y='12' width='32' height='28' fill='%23991b1b'/><rect x='12' y='14' width='24' height='22' fill='%23312e81'/><circle cx='24' cy='16' r='10' fill='%231e1b4b'/><rect x='18' y='13' width='4' height='3' fill='%23ef4444'/><rect x='26' y='13' width='4' height='3' fill='%23ef4444'/><rect x='4' y='8' width='3' height='32' fill='%23f59e0b'/><polygon points='2,8 5,2 8,8' fill='%23f59e0b'/></svg>", "2026-10-25T21:04:00Z"],
-    ["80662083-3d23-4ea2-9d47-890cb96a61a2", "SpriteAssetManifest", "DIRECTIONAL_4WAY", "zelda_sheet", 32, 32, 4, 200, 0, "#FFFFFF", "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><rect width='32' height='32' fill='none'/><polygon points='12,6 14,3 16,6 18,3 20,6' fill='%23f59e0b'/><circle cx='16' cy='10' r='4' fill='%23fde047'/><rect x='12' y='14' width='8' height='14' fill='%23ffffff'/><rect x='10' y='18' width='12' height='12' fill='%23f472b6'/></svg>", "2026-10-25T21:04:00Z"],
-    ["80662083-3d23-4ea2-9d47-890cb96a61a3", "SpriteAssetManifest", "DIRECTIONAL_4WAY", "hermit_npc_sheet", 32, 32, 8, 125, 0, "#1a1a1a", "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><rect width='32' height='32' fill='none'/><rect x='10' y='8' width='12' height='20' fill='%231a1a1a'/><rect x='13' y='12' width='6' height='6' fill='%23ffffff'/><rect x='24' y='6' width='2' height='22' fill='%23b45309'/></svg>", "2026-10-25T21:04:00Z"],
-    ["38b093d3-ee7c-462b-a18e-b9f989e0833f", "SpriteAssetManifest", "DIRECTIONAL_4WAY", "slime_sheet", 32, 32, 4, 150, 100, "#15803d", "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><rect width='32' height='32' fill='none'/><ellipse cx='16' cy='18' rx='11' ry='8' fill='%2316a34a'/><rect x='11' y='14' width='3' height='3' fill='%23ffffff'/><rect x='18' y='14' width='3' height='3' fill='%23ffffff'/><rect x='12' y='15' width='2' height='2' fill='%23000000'/><rect x='19' y='15' width='2' height='2' fill='%23000000'/></svg>", "2026-10-25T21:04:00Z"],
-    ["38b093d3-ee7c-462b-a18e-b9f989e0833e", "SpriteAssetManifest", "DIRECTIONAL_4WAY", "guard_sheet", 32, 32, 8, 120, 90, "#2563eb", "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'><rect width='32' height='32' fill='none'/><rect x='10' y='10' width='12' height='16' fill='%232563eb'/><rect x='11' y='6' width='10' height='6' fill='%2394a3b8'/><rect x='24' y='4' width='2' height='24' fill='%23cbd5e1'/><polygon points='23,4 25,0 27,4' fill='%23cbd5e1'/></svg>", "2026-10-25T21:04:00Z"]
+    [
+      "5f2bd77b-4cbb-49d7-9580-bd04e736fff4",
+      "SpriteAssetManifest",
+      "DIRECTIONAL_4WAY",
+      "shadow_link_sheet",
+      32,
+      32,
+      16,
+      120,
+      80,
+      "#DE2626",
+      "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='512' height='32' viewBox='0 0 512 32'><g transform='translate(0,0)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(32,-1)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(64,0)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(96,-1)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(128,0)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(160,-1)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(192,0)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(224,-1)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(256,0)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(288,-1)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(320,0)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(352,-1)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(384,0)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(416,-1)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(448,0)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g><g transform='translate(480,-1)'><rect width='32' height='32' fill='none'/><path d='M12 4h8v4h-8zM10 8h12v4h-12zM8 12h16v6h-16z' fill='%231e1e2d'/><circle cx='13' cy='11' r='1.5' fill='%23f87171'/><circle cx='19' cy='11' r='1.5' fill='%23f87171'/><rect x='10' y='17' width='12' height='3' fill='%23DE2626'/><rect x='10' y='20' width='12' height='8' fill='%2314141f'/><rect x='11' y='28' width='4' height='3' fill='%23ffffff'/><rect x='17' y='28' width='4' height='3' fill='%23ffffff'/><rect x='6' y='14' width='4' height='10' fill='%231e1e2d' stroke='%23ffffff' stroke-width='1'/><polygon points='8,18 8,24 5,21' fill='%23DE2626'/></g></svg>",
+      "2026-10-25T21:04:00Z"
+    ],
+    [
+      "80662083-3d23-4ea2-9d47-890cb96a61a0",
+      "SpriteAssetManifest",
+      "DIRECTIONAL_4WAY",
+      "ganon_sheet",
+      48,
+      48,
+      8,
+      150,
+      100,
+      "#DE2626",
+      "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='384' height='48' viewBox='0 0 384 48'><g transform='translate(0,0)'><rect width='48' height='48' fill='none'/><rect x='8' y='12' width='32' height='28' fill='%23991b1b'/><rect x='12' y='14' width='24' height='22' fill='%23312e81'/><circle cx='24' cy='16' r='10' fill='%231e1b4b'/><rect x='18' y='13' width='4' height='3' fill='%23ef4444'/><rect x='26' y='13' width='4' height='3' fill='%23ef4444'/><rect x='4' y='8' width='3' height='32' fill='%23f59e0b'/><polygon points='2,8 5,2 8,8' fill='%23f59e0b'/></g><g transform='translate(48,-1)'><rect width='48' height='48' fill='none'/><rect x='8' y='12' width='32' height='28' fill='%23991b1b'/><rect x='12' y='14' width='24' height='22' fill='%23312e81'/><circle cx='24' cy='16' r='10' fill='%231e1b4b'/><rect x='18' y='13' width='4' height='3' fill='%23ef4444'/><rect x='26' y='13' width='4' height='3' fill='%23ef4444'/><rect x='4' y='8' width='3' height='32' fill='%23f59e0b'/><polygon points='2,8 5,2 8,8' fill='%23f59e0b'/></g><g transform='translate(96,0)'><rect width='48' height='48' fill='none'/><rect x='8' y='12' width='32' height='28' fill='%23991b1b'/><rect x='12' y='14' width='24' height='22' fill='%23312e81'/><circle cx='24' cy='16' r='10' fill='%231e1b4b'/><rect x='18' y='13' width='4' height='3' fill='%23ef4444'/><rect x='26' y='13' width='4' height='3' fill='%23ef4444'/><rect x='4' y='8' width='3' height='32' fill='%23f59e0b'/><polygon points='2,8 5,2 8,8' fill='%23f59e0b'/></g><g transform='translate(144,-1)'><rect width='48' height='48' fill='none'/><rect x='8' y='12' width='32' height='28' fill='%23991b1b'/><rect x='12' y='14' width='24' height='22' fill='%23312e81'/><circle cx='24' cy='16' r='10' fill='%231e1b4b'/><rect x='18' y='13' width='4' height='3' fill='%23ef4444'/><rect x='26' y='13' width='4' height='3' fill='%23ef4444'/><rect x='4' y='8' width='3' height='32' fill='%23f59e0b'/><polygon points='2,8 5,2 8,8' fill='%23f59e0b'/></g><g transform='translate(192,0)'><rect width='48' height='48' fill='none'/><rect x='8' y='12' width='32' height='28' fill='%23991b1b'/><rect x='12' y='14' width='24' height='22' fill='%23312e81'/><circle cx='24' cy='16' r='10' fill='%231e1b4b'/><rect x='18' y='13' width='4' height='3' fill='%23ef4444'/><rect x='26' y='13' width='4' height='3' fill='%23ef4444'/><rect x='4' y='8' width='3' height='32' fill='%23f59e0b'/><polygon points='2,8 5,2 8,8' fill='%23f59e0b'/></g><g transform='translate(240,-1)'><rect width='48' height='48' fill='none'/><rect x='8' y='12' width='32' height='28' fill='%23991b1b'/><rect x='12' y='14' width='24' height='22' fill='%23312e81'/><circle cx='24' cy='16' r='10' fill='%231e1b4b'/><rect x='18' y='13' width='4' height='3' fill='%23ef4444'/><rect x='26' y='13' width='4' height='3' fill='%23ef4444'/><rect x='4' y='8' width='3' height='32' fill='%23f59e0b'/><polygon points='2,8 5,2 8,8' fill='%23f59e0b'/></g><g transform='translate(288,0)'><rect width='48' height='48' fill='none'/><rect x='8' y='12' width='32' height='28' fill='%23991b1b'/><rect x='12' y='14' width='24' height='22' fill='%23312e81'/><circle cx='24' cy='16' r='10' fill='%231e1b4b'/><rect x='18' y='13' width='4' height='3' fill='%23ef4444'/><rect x='26' y='13' width='4' height='3' fill='%23ef4444'/><rect x='4' y='8' width='3' height='32' fill='%23f59e0b'/><polygon points='2,8 5,2 8,8' fill='%23f59e0b'/></g><g transform='translate(336,-1)'><rect width='48' height='48' fill='none'/><rect x='8' y='12' width='32' height='28' fill='%23991b1b'/><rect x='12' y='14' width='24' height='22' fill='%23312e81'/><circle cx='24' cy='16' r='10' fill='%231e1b4b'/><rect x='18' y='13' width='4' height='3' fill='%23ef4444'/><rect x='26' y='13' width='4' height='3' fill='%23ef4444'/><rect x='4' y='8' width='3' height='32' fill='%23f59e0b'/><polygon points='2,8 5,2 8,8' fill='%23f59e0b'/></g></svg>",
+      "2026-10-25T21:04:00Z"
+    ],
+    [
+      "80662083-3d23-4ea2-9d47-890cb96a61a2",
+      "SpriteAssetManifest",
+      "DIRECTIONAL_4WAY",
+      "zelda_sheet",
+      32,
+      32,
+      4,
+      200,
+      0,
+      "#FFFFFF",
+      "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='32' viewBox='0 0 128 32'><g transform='translate(0,0)'><rect width='32' height='32' fill='none'/><polygon points='12,6 14,3 16,6 18,3 20,6' fill='%23f59e0b'/><circle cx='16' cy='10' r='4' fill='%23fde047'/><rect x='12' y='14' width='8' height='14' fill='%23ffffff'/><rect x='10' y='18' width='12' height='12' fill='%23f472b6'/></g><g transform='translate(32,-1)'><rect width='32' height='32' fill='none'/><polygon points='12,6 14,3 16,6 18,3 20,6' fill='%23f59e0b'/><circle cx='16' cy='10' r='4' fill='%23fde047'/><rect x='12' y='14' width='8' height='14' fill='%23ffffff'/><rect x='10' y='18' width='12' height='12' fill='%23f472b6'/></g><g transform='translate(64,0)'><rect width='32' height='32' fill='none'/><polygon points='12,6 14,3 16,6 18,3 20,6' fill='%23f59e0b'/><circle cx='16' cy='10' r='4' fill='%23fde047'/><rect x='12' y='14' width='8' height='14' fill='%23ffffff'/><rect x='10' y='18' width='12' height='12' fill='%23f472b6'/></g><g transform='translate(96,-1)'><rect width='32' height='32' fill='none'/><polygon points='12,6 14,3 16,6 18,3 20,6' fill='%23f59e0b'/><circle cx='16' cy='10' r='4' fill='%23fde047'/><rect x='12' y='14' width='8' height='14' fill='%23ffffff'/><rect x='10' y='18' width='12' height='12' fill='%23f472b6'/></g></svg>",
+      "2026-10-25T21:04:00Z"
+    ],
+    [
+      "80662083-3d23-4ea2-9d47-890cb96a61a3",
+      "SpriteAssetManifest",
+      "DIRECTIONAL_4WAY",
+      "hermit_npc_sheet",
+      32,
+      32,
+      8,
+      125,
+      0,
+      "#1a1a1a",
+      "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='256' height='32' viewBox='0 0 256 32'><g transform='translate(0,0)'><rect width='32' height='32' fill='none'/><rect x='10' y='8' width='12' height='20' fill='%231a1a1a'/><rect x='13' y='12' width='6' height='6' fill='%23ffffff'/><rect x='24' y='6' width='2' height='22' fill='%23b45309'/></g><g transform='translate(32,-1)'><rect width='32' height='32' fill='none'/><rect x='10' y='8' width='12' height='20' fill='%231a1a1a'/><rect x='13' y='12' width='6' height='6' fill='%23ffffff'/><rect x='24' y='6' width='2' height='22' fill='%23b45309'/></g><g transform='translate(64,0)'><rect width='32' height='32' fill='none'/><rect x='10' y='8' width='12' height='20' fill='%231a1a1a'/><rect x='13' y='12' width='6' height='6' fill='%23ffffff'/><rect x='24' y='6' width='2' height='22' fill='%23b45309'/></g><g transform='translate(96,-1)'><rect width='32' height='32' fill='none'/><rect x='10' y='8' width='12' height='20' fill='%231a1a1a'/><rect x='13' y='12' width='6' height='6' fill='%23ffffff'/><rect x='24' y='6' width='2' height='22' fill='%23b45309'/></g><g transform='translate(128,0)'><rect width='32' height='32' fill='none'/><rect x='10' y='8' width='12' height='20' fill='%231a1a1a'/><rect x='13' y='12' width='6' height='6' fill='%23ffffff'/><rect x='24' y='6' width='2' height='22' fill='%23b45309'/></g><g transform='translate(160,-1)'><rect width='32' height='32' fill='none'/><rect x='10' y='8' width='12' height='20' fill='%231a1a1a'/><rect x='13' y='12' width='6' height='6' fill='%23ffffff'/><rect x='24' y='6' width='2' height='22' fill='%23b45309'/></g><g transform='translate(192,0)'><rect width='32' height='32' fill='none'/><rect x='10' y='8' width='12' height='20' fill='%231a1a1a'/><rect x='13' y='12' width='6' height='6' fill='%23ffffff'/><rect x='24' y='6' width='2' height='22' fill='%23b45309'/></g><g transform='translate(224,-1)'><rect width='32' height='32' fill='none'/><rect x='10' y='8' width='12' height='20' fill='%231a1a1a'/><rect x='13' y='12' width='6' height='6' fill='%23ffffff'/><rect x='24' y='6' width='2' height='22' fill='%23b45309'/></g></svg>",
+      "2026-10-25T21:04:00Z"
+    ],
+    [
+      "38b093d3-ee7c-462b-a18e-b9f989e0833f",
+      "SpriteAssetManifest",
+      "DIRECTIONAL_4WAY",
+      "slime_sheet",
+      32,
+      32,
+      4,
+      150,
+      100,
+      "#15803d",
+      "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='128' height='32' viewBox='0 0 128 32'><g transform='translate(0,0)'><rect width='32' height='32' fill='none'/><ellipse cx='16' cy='18' rx='11' ry='8' fill='%2316a34a'/><rect x='11' y='14' width='3' height='3' fill='%23ffffff'/><rect x='18' y='14' width='3' height='3' fill='%23ffffff'/><rect x='12' y='15' width='2' height='2' fill='%23000000'/><rect x='19' y='15' width='2' height='2' fill='%23000000'/></g><g transform='translate(32,-1)'><rect width='32' height='32' fill='none'/><ellipse cx='16' cy='18' rx='11' ry='8' fill='%2316a34a'/><rect x='11' y='14' width='3' height='3' fill='%23ffffff'/><rect x='18' y='14' width='3' height='3' fill='%23ffffff'/><rect x='12' y='15' width='2' height='2' fill='%23000000'/><rect x='19' y='15' width='2' height='2' fill='%23000000'/></g><g transform='translate(64,0)'><rect width='32' height='32' fill='none'/><ellipse cx='16' cy='18' rx='11' ry='8' fill='%2316a34a'/><rect x='11' y='14' width='3' height='3' fill='%23ffffff'/><rect x='18' y='14' width='3' height='3' fill='%23ffffff'/><rect x='12' y='15' width='2' height='2' fill='%23000000'/><rect x='19' y='15' width='2' height='2' fill='%23000000'/></g><g transform='translate(96,-1)'><rect width='32' height='32' fill='none'/><ellipse cx='16' cy='18' rx='11' ry='8' fill='%2316a34a'/><rect x='11' y='14' width='3' height='3' fill='%23ffffff'/><rect x='18' y='14' width='3' height='3' fill='%23ffffff'/><rect x='12' y='15' width='2' height='2' fill='%23000000'/><rect x='19' y='15' width='2' height='2' fill='%23000000'/></g></svg>",
+      "2026-10-25T21:04:00Z"
+    ],
+    [
+      "38b093d3-ee7c-462b-a18e-b9f989e0833e",
+      "SpriteAssetManifest",
+      "DIRECTIONAL_4WAY",
+      "guard_sheet",
+      32,
+      32,
+      8,
+      120,
+      90,
+      "#2563eb",
+      "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='256' height='32' viewBox='0 0 256 32'><g transform='translate(0,0)'><rect width='32' height='32' fill='none'/><rect x='10' y='10' width='12' height='16' fill='%232563eb'/><rect x='11' y='6' width='10' height='6' fill='%2394a3b8'/><rect x='24' y='4' width='2' height='24' fill='%23cbd5e1'/><polygon points='23,4 25,0 27,4' fill='%23cbd5e1'/></g><g transform='translate(32,-1)'><rect width='32' height='32' fill='none'/><rect x='10' y='10' width='12' height='16' fill='%232563eb'/><rect x='11' y='6' width='10' height='6' fill='%2394a3b8'/><rect x='24' y='4' width='2' height='24' fill='%23cbd5e1'/><polygon points='23,4 25,0 27,4' fill='%23cbd5e1'/></g><g transform='translate(64,0)'><rect width='32' height='32' fill='none'/><rect x='10' y='10' width='12' height='16' fill='%232563eb'/><rect x='11' y='6' width='10' height='6' fill='%2394a3b8'/><rect x='24' y='4' width='2' height='24' fill='%23cbd5e1'/><polygon points='23,4 25,0 27,4' fill='%23cbd5e1'/></g><g transform='translate(96,-1)'><rect width='32' height='32' fill='none'/><rect x='10' y='10' width='12' height='16' fill='%232563eb'/><rect x='11' y='6' width='10' height='6' fill='%2394a3b8'/><rect x='24' y='4' width='2' height='24' fill='%23cbd5e1'/><polygon points='23,4 25,0 27,4' fill='%23cbd5e1'/></g><g transform='translate(128,0)'><rect width='32' height='32' fill='none'/><rect x='10' y='10' width='12' height='16' fill='%232563eb'/><rect x='11' y='6' width='10' height='6' fill='%2394a3b8'/><rect x='24' y='4' width='2' height='24' fill='%23cbd5e1'/><polygon points='23,4 25,0 27,4' fill='%23cbd5e1'/></g><g transform='translate(160,-1)'><rect width='32' height='32' fill='none'/><rect x='10' y='10' width='12' height='16' fill='%232563eb'/><rect x='11' y='6' width='10' height='6' fill='%2394a3b8'/><rect x='24' y='4' width='2' height='24' fill='%23cbd5e1'/><polygon points='23,4 25,0 27,4' fill='%23cbd5e1'/></g><g transform='translate(192,0)'><rect width='32' height='32' fill='none'/><rect x='10' y='10' width='12' height='16' fill='%232563eb'/><rect x='11' y='6' width='10' height='6' fill='%2394a3b8'/><rect x='24' y='4' width='2' height='24' fill='%23cbd5e1'/><polygon points='23,4 25,0 27,4' fill='%23cbd5e1'/></g><g transform='translate(224,-1)'><rect width='32' height='32' fill='none'/><rect x='10' y='10' width='12' height='16' fill='%232563eb'/><rect x='11' y='6' width='10' height='6' fill='%2394a3b8'/><rect x='24' y='4' width='2' height='24' fill='%23cbd5e1'/><polygon points='23,4 25,0 27,4' fill='%23cbd5e1'/></g></svg>",
+      "2026-10-25T21:04:00Z"
+    ],
+    [
+      "763af3d3-5551-444f-b88a-dcdaf37c0819",
+      "SpriteAssetManifest",
+      "DIRECTIONAL_4WAY",
+      "shadow_link_bow_sheet_32x32",
+      32,
+      32,
+      16,
+      120,
+      80,
+      "#DE2626",
+      "data:image/png;base64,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",
+      "2026-11-22T08:22:26.729753+00:00"
+    ],
+    [
+      "3ba965da-4ed5-4dc4-9f92-d7834e5f50ac",
+      "SpriteAssetManifest",
+      "PROJECTILE_LOOP",
+      "shadow_arrow_flight_32x32",
+      32,
+      32,
+      4,
+      120,
+      80,
+      "#DE2626",
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAAAgCAYAAADaInAlAAABhUlEQVR4nO2a0a6CMAyGO3NeRC/K+z8OXMxHqTdM5w5B1uLq4P8SE0LsWtbfsXYSAQCAisgs3jEAGxfvAIAvagH8wq//F2LoHdMKcJumsFcgtYiIEEEEVlQCiMxym6bgOfn3YXheJzGAelQCyJMfmaV1Akp/92GACJSYlvAkgpavgk+JDiG4vZZAe2T+ACXWMhAJ6Bz0AU4OBPCBnjeXW2KHAFbwTP5eJfa3n8F7D/AV/yIikVmsJW4ao7yusdH6Jno9x9ozWEumNLBX6bW7/3LSr+NImsoyMv+7l/dPytI591s22ebvVotBRN4aZkvlOgSwQD75WgEQUYjMMturBijEYhKAJY5VH5rAevC/ZfncOobFXmub7BOWcVZ90EEFQPSaQOs4XmcmLTaxhxYAUd9lYAsOL4Cjgz7AyelaAHOphdM/A9WTt9pUaHgUu1CqQQgK/moNQghBRCRvMHgm4DqOb80O0Ii92qUW8lUA/w10wDv5SPqJQfIBRLADXZeBAAAALDwAe8AasbCglPQAAAAASUVORK5CYII=",
+      "2026-11-22T08:22:26.729753+00:00"
+    ],
+    [
+      "78a882ee-9e8a-49f9-817e-88a28f4cb5fc",
+      "SpriteAssetManifest",
+      "VFX_IMPACT_MATRIX",
+      "vfx_arrow_impact_dynamics_48x48",
+      48,
+      48,
+      16,
+      120,
+      80,
+      "#DE2626",
+      "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADACAYAAABS3GwHAAAJ8klEQVR4nO3dPW8cxxnA8WelAFKnT5CIPkBHqxBUOISa2GBlurILp00ECITU2Q0psFQXwVQTdxEIAfoAaVJJqQjbjeK4EFxYPAEnBvkCcScV9KTgzXG43r2dfZndZ3b+P+AA8u7Im519nnnbvV0RAAAAAAAAAAAAABiD+XRq5tOpGbocUGrsATLmbavrwtAF0CaF4JjMZtnQZdCCBAAAAEjL2Ce7qPaboQswtLYTQjeBmFzGhx3WUr4HiSUJfHq+WLaljeR7gJTUHe7Z9485EUa7YW0UBcqqIIghUJoO1dxti2E76xrNhnRlVSsZ044PMTSbT6cmpjrwEWxj6raiGoxlXFy2HTGUXURkfu3av8tem7x+/fvKv6/RUwWpEGOMebO+fu65GCo/N0xwnz/3Ps3bUpXEmssuchb8k9evP3Ce+yH/vlWJUKenanIqhPF4yHtHR/kgGnq9vbLck9lM7MOV/x1hlLX8bjL4qJPknAuEKK0aJtXRZBm0MrverK8bkV8PHQZWWe6CiaN93n1O9RBilZjKPr927Qfb8hcNgboStEJiPEraZgytZZkw1klwnVbdZzLsI+gQaDKbZfYR8nO6tKqsPsGvQb6csdS/b1B3FfwiHAcoVbf30t7bxXjKRr5H6DLwLfWVgG7FmAghJb3xqdPeawG9GMv3IppsB1nvaeyt5Ri2r8m5SlFu6BBSGTtrWcrtC0eCcY4N/DEMidCxsYyVfaSynUChlJIdKGQTgGRA0gh+AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACi1vbNvtnf2O7tMSxIXQG3LGGNERLIsi66+tnf2H5S9dvBot/S1mNiEOHi0W3v/RLdDh2ATQCSuJFgV/C6tidAmsH1FszOHYowxMQW95Rv8lk0Cjb1dyETg8uiLO9uX0RQIvuoGf9O/6UOT8X6dvwmaAGYh5Gd0JIYyemkbyNlCR8VppO0kt05P0eRO8WOTyWkCGOf3c7Z3v/pb/rmD/fv3ApcrSds7+8YN4JDjf5HAcwCN48kK5g8ffy7v37z1uOwNH926edf+/Oc/bqnYrlyrv+n8fFj3f2mdEIfS+RDIBv18OjVv1tflzfp6NJfX3t796rGIyKuXL2yQf7h4lL3/Vz1Dn7Z39h9UDHk2Vzxf9BgVn6FUkCFQLAHvssFc0vp/KCLfioh88+Ll4/zfKR8ObcpZT7Dp8d6kNOkBTNGjasI7n06Nq1lxYTWY7G4G+r+d6fIIr4jf/IFl0DRser7vUETvkmhdPgnVJAGyokfV8tlkNstcDT63N84cwPq27L0Khz+H+SeMkbX+i1Ff0xWfNqOKznuALMuyyWyWuTdajuGmywf79++9evnibi74SwPfGtFw7tD9JbZeoKhR9UmooMcB3js6Ov1Bd4Nvme/++fflSpDIWetetNrz0a2bd//0+cdal3gPxRn2ZJkce7w/Wm32AccBzh8FLi2nmwQH+/fvDb1tni30psd7DsteGOKYQB8nwLlIgNME0Fy+Uj5JcPBo1x4r2My9dOjztw2K1VrbJKjz91HueJzxOd+/yXh+yCPC+dMhQiIBRsIN8qLgbXp69NiRAAmp8wUZLcNXn+EM3wiDt6ok0PzFGJHiYG8zZFK1cfDXwUTxgft7KkOePL4PkKhUAx4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOgV7MpwextXltfdf/j9z9FdgY7yD6uv8nOTvJyndy6N5ZZH8EACIGkkwIJt+W8/eRfdcAHNkQByFvwMf9LTawJoDTC31ddaRoTRSwI8vXPJPL1zyWgeXpAEaQqeANdvvJXbT95lmoPfcst4/cbbIYuyNJ9OScaAgifATz9eDv0RndKWBJPZ7FzDMZ9ODUnRHSbBBZT0VqboMZnNZDKbLd9EQrQT/BZJf/nX/+ShrvuseYmg5zIi4ibDuSR4+P3PfZcnSj6R2ap1Wdxs8PTDhrnjYNeto5ZsbrpdfZdfdf33NgTSdrvNmC2GPJmIZPPpVObTqdjf7WNv44rYx4BlVI+T4UrsbVwx12+8lZ9+vDxo+W0g5SfDVcZQ//bnkOXnNqklNKwAidQPfNTDKlABeyAsgokwWurlQFhMR1YJ/rT0ciDs9pN3mT0dIvTntcEZoenpbQ6gPagI/jQxB3AQ/OkhARZs8GsfplWJYaipCcugI2MTeW/jMknggR4gx07Yhy4H+kECFGAuAAAAECX3ZDKUYw4AANrsbVwx9GIAAAAAAAAAAAAAAAAAAABA7GqfEmwWQhRmbPjyt25uELfeVzYpuFfDmSQq4uR4y4iIXFx7HuP2liaB28oT1M0EuzDWbz99tdw5//3H+4PtHBv8dWkpv5wGvS2LvTPM2Yslge9bfq29Ql/1H3SjNQSRmwAX155nJ8dbxrcn0FB+h9dwaFXCl21330ng2yP3Uf+jvzSiW8m24uskgSIrewKfni7fGCz/8QCtv5b6H30CuGwPIBJnEhhjxIlVIyJZWVCLFLegGrZfU70nd1mUoh4hFouW+iwDjDEXrj6TC1efeQfVxbXnmX1v0fantnzaWwK4rdHQmiSBpvLLIgnqjFzy5S9LgizLMo1JEKr+gyaAgoljKZ8k0Fr+k+Mtc3K8JXIar1nZGL6q/Kt6Ag36qP9khkBFrVoMw6Gyo7pdjaOLkkDbkmhIQSbBZV3o0NVatNwXw8TYLW+IRHXrIDWd9gBV56AMObZ0hwqLcizLGkNP4AqVpPltb7u/Yjgnqfch0NAV4iaCzQcRMVqTIHTrH5r24VRnCTB0YDeQOQ+R0yRYvhhjsLURolfRHvwiAQ+E/fKfT5Y/X7j67NxrxhijrHLcodHSyfEnZu2LYQqkwZD76KwB+lLWvvhrsM/x6QGM56OUmwyarVpSHEKEvWoQx19/Gex/J7MM6ssGXSxJG1IKCeiTAJnn4/w/doY9+SGQplbWclcsbPBrXBJNhVv3IYdAQU+Gywe+NvkWLsuyzPdU3T5obCj6dHHteRb6FJTOhkC+O0vDTs2vT9uxv6bgLxKyXEWrXhr2VWidzgGqKmzoCi0LfJG4vjaZ2hJtSJ0PgXJHW0VE5HefHXX9MbWt+taT5uDvY8lY8/aHFmwVyLauGoJfpHyJU/vOz5+e3NcZnCmsAIkkvgyqPfjLdJkERXWg8EBlMKP/UnwZn+DXXH6R6m2oKr/2BqCP+k+yB9C+43017QkWX6jpvQ7cz9UiqS/Fi8Qd/Ku+z7Dqy/FWPviGqANt9Z5EAuSDXttO8GUnxPkxer4ncE8kW/p6dYL0Me7XWO+9XBluSE1bPS3lz1sVpO625ctfdXU4bZPevuo/2BzArXCNE8gqsZS/bLmyTvm1Bb9If/WvbsNRT90L5HJBXSTBOPLPD1UmAAAAAAAAAACAPv0f4paczNjCFC4AAAAASUVORK5CYII=",
+      "2026-11-22T08:22:26.729753+00:00"
+    ]
   ]
 }

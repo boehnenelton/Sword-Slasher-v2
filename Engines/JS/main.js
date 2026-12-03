@@ -177,12 +177,7 @@ let props = [
 ];
 
 // Active Enemy Mobs
-let enemies = [
-  { id: 'e1', name: 'Guard Knight', type: 'guard', x: 200, y: 150, hp: 60, maxHp: 60, attack: 15, hurtTime: 0, knockback: { vx: 0, vy: 0 } },
-  { id: 'e2', name: 'Green Slime', type: 'slime', x: 580, y: 150, hp: 35, maxHp: 35, attack: 10, hurtTime: 0, knockback: { vx: 0, vy: 0 } },
-  { id: 'e3', name: 'Guard Knight', type: 'guard', x: 400, y: 120, hp: 60, maxHp: 60, attack: 15, hurtTime: 0, knockback: { vx: 0, vy: 0 } },
-  { id: 'e4', name: 'Green Slime', type: 'slime', x: 750, y: 450, hp: 35, maxHp: 35, attack: 10, hurtTime: 0, knockback: { vx: 0, vy: 0 } }
-];
+let enemies = []; // Populated from actor_stats.105.bejson in setDebugRoom()
 
 // Register items through decoupled Item System Interface (ALttP Subsystem Parity)
 itemRegistry.registerItem({
@@ -342,17 +337,29 @@ function setDebugRoom(rawSlug, customSpawnX = null, customSpawnY = null) {
     realWorldLevelSlug = slug;
   }
 
+  const lvlDoc = bejsonGaming && typeof bejsonGaming.getDocument === 'function' ? bejsonGaming.getDocument('levels') : null;
+  let dataTilesW = null, dataTilesH = null;
+  if (lvlDoc && Array.isArray(lvlDoc.Fields) && Array.isArray(lvlDoc.Values)) {
+    const slugIdx = lvlDoc.Fields.findIndex(f => f.name === 'lvl_slug_code');
+    const wIdx = lvlDoc.Fields.findIndex(f => f.name === 'lvl_width_tiles_count');
+    const hIdx = lvlDoc.Fields.findIndex(f => f.name === 'lvl_height_tiles_count');
+    const match = slugIdx >= 0 ? lvlDoc.Values.find(r => r[slugIdx] === slug) : null;
+    if (match && wIdx >= 0 && hIdx >= 0) {
+      dataTilesW = Number(match[wIdx]) || null;
+      dataTilesH = Number(match[hIdx]) || null;
+    }
+  }
   if (slug === 'overworld_grid') {
-    tilesW = 256; // 8x8 sectors of 32x32 metatiles = 4096px
-    tilesH = 256;
+    tilesW = dataTilesW || 256;
+    tilesH = dataTilesH || 256;
     spatialWorldEngine.activeDomain = 'OVERWORLD';
   } else if (slug === 'shadow_cave') {
-    tilesW = 32;  // Underworld Supertile 0x00 (32x32 metatiles = 512px)
-    tilesH = 32;
+    tilesW = dataTilesW || 32;
+    tilesH = dataTilesH || 32;
     spatialWorldEngine.activeDomain = 'UNDERWORLD';
   } else {
-    tilesW = 64;  // Debug Chamber (64x64 metatiles = 1024px)
-    tilesH = 64;
+    tilesW = dataTilesW || 64;
+    tilesH = dataTilesH || 64;
     spatialWorldEngine.activeDomain = 'DEBUG';
   }
   mapWorldWidth = tilesW * tileUnitPx;
@@ -381,9 +388,43 @@ function setDebugRoom(rawSlug, customSpawnX = null, customSpawnY = null) {
       { id: 'p3', x: px + 160, y: py - 60, type: 'pot', destroyed: false },
       { id: 'p4', x: px + 200, y: py - 60, type: 'bush', destroyed: false }
     ];
+    const objDoc = bejsonGaming && typeof bejsonGaming.getDocument === 'function' ? bejsonGaming.getDocument('objects') : null;
+    if (objDoc && Array.isArray(objDoc.Fields) && Array.isArray(objDoc.Values)) {
+      const slugI = objDoc.Fields.findIndex(f => f.name === 'obj_slug_code');
+      const nameI = objDoc.Fields.findIndex(f => f.name === 'obj_display_name');
+      const xI = objDoc.Fields.findIndex(f => f.name === 'obj_tile_coord_x_index');
+      const yI = objDoc.Fields.findIndex(f => f.name === 'obj_tile_coord_y_index');
+      for (const row of objDoc.Values) {
+        const oSlug = row[slugI];
+        if (oSlug === 'ped_crossbow' || String(oSlug).startsWith('chest_tunic_')) {
+          props.push({
+            id: oSlug,
+            x: (Number(row[xI]) || 32) * tileUnitPx,
+            y: (Number(row[yI]) || 24) * tileUnitPx,
+            type: oSlug === 'ped_crossbow' ? 'pedestal' : 'chest',
+            destroyed: false,
+            itemId: oSlug === 'ped_crossbow' ? 'shadow_crossbow' : oSlug,
+            title: row[nameI] || oSlug
+          });
+        }
+      }
+    }
+    const statDoc = bejsonGaming && typeof bejsonGaming.getDocument === 'function' ? bejsonGaming.getDocument('actor_stats') : null;
+    const readStat = (slugMatch, fallbackHp, fallbackAtk) => {
+      if (statDoc && Array.isArray(statDoc.Fields) && Array.isArray(statDoc.Values)) {
+        const sIdx = statDoc.Fields.findIndex(f => f.name.includes('slug'));
+        const hpIdx = statDoc.Fields.findIndex(f => f.name.includes('max_hp') || f.name.includes('health'));
+        const atkIdx = statDoc.Fields.findIndex(f => f.name.includes('attack'));
+        const row = sIdx >= 0 ? statDoc.Values.find(r => String(r[sIdx]).toLowerCase().includes(slugMatch)) : null;
+        if (row) return { hp: (hpIdx >= 0 ? Number(row[hpIdx]) : null) || fallbackHp, atk: (atkIdx >= 0 ? Number(row[atkIdx]) : null) || fallbackAtk };
+      }
+      return { hp: fallbackHp, atk: fallbackAtk };
+    };
+    const gStat = readStat('guard', 60, 15);
+    const sStat = readStat('slime', 35, 10);
     enemies = [
-      { id: 'e1', name: 'Guard Knight', type: 'guard', x: px - 120, y: py - 120, hp: 60, maxHp: 60, attack: 15, hurtTime: 0, knockback: { vx: 0, vy: 0 }, aiState: 'PATROL', aiTimer: 60, targetX: px - 120, targetY: py - 120, chargeVx: 0, chargeVy: 0, patrolVx: 0, patrolVy: 0 },
-      { id: 'e2', name: 'Green Slime', type: 'slime', x: px + 120, y: py - 120, hp: 35, maxHp: 35, attack: 10, hurtTime: 0, knockback: { vx: 0, vy: 0 }, aiState: 'PATROL', aiTimer: 40, targetX: px + 120, targetY: py - 120, chargeVx: 0, chargeVy: 0, patrolVx: 0, patrolVy: 0 }
+      { id: 'e1', name: 'Guard Knight', type: 'guard', x: px - 120, y: py - 120, hp: gStat.hp, maxHp: gStat.hp, attack: gStat.atk, hurtTime: 0, knockback: { vx: 0, vy: 0 } },
+      { id: 'e2', name: 'Green Slime', type: 'slime', x: px + 120, y: py - 120, hp: sStat.hp, maxHp: sStat.hp, attack: sStat.atk, hurtTime: 0, knockback: { vx: 0, vy: 0 } }
     ];
   } else if (slug === 'shadow_cave') {
     // Shadow Cave (Home Base) 4-Quadrant Supply Pots; 0 enemy spawns inside Home Base
@@ -924,6 +965,14 @@ function executeSwordSlash() {
   // Cut bushes / break pots / activate pedestals with extended AABB
   props = props.map(prop => {
     if (!prop.destroyed && physicsEngine.checkAABBRaw(hitX - 20, hitY - 20, 40, 40, prop.x - 10, prop.y - 10, 20, 20)) {
+      if (prop.type === 'chest') {
+        if (!prop.opened) {
+          prop.opened = true;
+          sfx.chime();
+          screenEffects.triggerFlash('#FFFFFF', 0.3, 0.2);
+        }
+        return;
+      }
       if (prop.type === 'pedestal') {
         if (prop.itemId) {
           inventoryState.setEquippedYItem(prop.itemId);
@@ -1092,10 +1141,18 @@ async function bootVanillaEngine() {
   const filesToLoad = [
     { key: 'levels', url: new URL('levels/levels.105.bejson', rawBase).href },
     { key: 'actors', url: new URL('actors/actors.105.bejson', rawBase).href },
+    { key: 'actor_stats', url: new URL('actor_stats/actor_stats.105.bejson', rawBase).href },
     { key: 'items', url: new URL('items/items.105.bejson', rawBase).href },
     { key: 'sprites', url: new URL('sprites/sprites_manifest.105a.bejson', rawBase).href },
     { key: 'tiles', url: new URL('tiles/tiles_manifest.105a.bejson', rawBase).href },
-    { key: 'chunk', url: new URL('chunks/cave_chunk_0_0.105.bejson', rawBase).href }
+    { key: 'audio', url: new URL('audio/audio_manifest.105a.bejson', rawBase).href },
+    { key: 'portals', url: new URL('portals/portals.105.bejson', rawBase).href },
+    { key: 'events', url: new URL('events/events.105.bejson', rawBase).href },
+    { key: 'objects', url: new URL('objects/objects.105.bejson', rawBase).href },
+    { key: 'object_rules', url: new URL('object_rules/object_rules.105.bejson', rawBase).href },
+    { key: 'chunk', url: new URL('chunks/cave_chunk_0_0.105.bejson', rawBase).href },
+    { key: 'overworld_chunk', url: new URL('chunks/overworld_chunk_0_0.105.bejson', rawBase).href },
+    { key: 'debug_chunk', url: new URL('chunks/debug_chunk_0_0.105.bejson', rawBase).href }
   ];
 
   for (const f of filesToLoad) {
@@ -1109,6 +1166,19 @@ async function bootVanillaEngine() {
       console.warn(`[Vanilla Mirror] Failed loading ${f.url}:`, err);
     }
   }
+  // Bind loaded BEJSON registries for runtime lookup (portals, events, audio, objects, object_rules, chunks)
+  window.__BEJSON_RUNTIME__ = {
+    portals: bejsonGaming.getDocument('portals'),
+    events: bejsonGaming.getDocument('events'),
+    audio: bejsonGaming.getDocument('audio'),
+    objects: bejsonGaming.getDocument('objects'),
+    object_rules: bejsonGaming.getDocument('object_rules'),
+    chunks: {
+      shadow_cave: bejsonGaming.getDocument('chunk'),
+      overworld_grid: bejsonGaming.getDocument('overworld_chunk'),
+      debug_chamber: bejsonGaming.getDocument('debug_chunk')
+    }
+  };
   setDebugRoom(isDebugMode ? 'debug_chamber' : realWorldLevelSlug);
   requestAnimationFrame(gameLoop);
 }
@@ -1833,30 +1903,30 @@ function render() {
         if (isSheathed) {
           if (facing === 'UP') {
             const sW = 12, sH = 15, sX = px - 6, sY = py - 8;
-            ctx.fillStyle = '#0d0d12'; ctx.beginPath(); ctx.moveTo(sX, sY); ctx.lineTo(sX + sW, sY); ctx.lineTo(sX + sW, sY + sH - 4); ctx.lineTo(sX + sW / 2, sY + sH); ctx.lineTo(sX, sY + sH - 4); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.moveTo(sX, sY); ctx.lineTo(sX + sW, sY); ctx.lineTo(sX + sW, sY + sH - 4); ctx.lineTo(sX + sW / 2, sY + sH); ctx.lineTo(sX, sY + sH - 4); ctx.closePath(); ctx.fill();
             ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
             ctx.fillStyle = '#DE2626'; ctx.beginPath(); ctx.moveTo(sX + 2, sY + 3); ctx.lineTo(sX + sW - 2, sY + 3); ctx.lineTo(sX + sW / 2, sY + sH - 3); ctx.closePath(); ctx.fill();
           } else if (facing === 'LEFT' || facing === 'RIGHT') {
             const sX = facing === 'LEFT' ? px - 10 : px + 2, sY = py - 7;
-            ctx.fillStyle = '#0d0d12'; ctx.fillRect(sX, sY, 4, 14);
+            ctx.fillStyle = '#000000'; ctx.fillRect(sX, sY, 4, 14);
             ctx.fillStyle = '#ffffff'; ctx.fillRect(sX, sY, 1.5, 14);
             ctx.fillStyle = '#DE2626'; ctx.fillRect(sX + 1, sY + 3, 2, 8);
           }
         } else {
           if (facing === 'UP') {
             const sW = 10, sH = 14, sX = px - 14, sY = py - 4;
-            ctx.fillStyle = '#0d0d12'; ctx.beginPath(); ctx.moveTo(sX, sY); ctx.lineTo(sX + sW, sY); ctx.lineTo(sX + sW, sY + sH - 3); ctx.lineTo(sX + sW / 2, sY + sH); ctx.lineTo(sX, sY + sH - 3); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.moveTo(sX, sY); ctx.lineTo(sX + sW, sY); ctx.lineTo(sX + sW, sY + sH - 3); ctx.lineTo(sX + sW / 2, sY + sH); ctx.lineTo(sX, sY + sH - 3); ctx.closePath(); ctx.fill();
             ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke();
             ctx.fillStyle = '#27272a'; ctx.fillRect(sX + 2, sY + 3, sW - 4, 3); ctx.fillRect(sX + 2, sY + 8, sW - 4, 2);
             ctx.fillStyle = '#DE2626'; ctx.fillRect(sX + sW / 2 - 1, sY + 3, 2, 3);
           } else if (facing === 'LEFT' || facing === 'RIGHT') {
             const sX = facing === 'LEFT' ? px - 11 : px + 7, sY = py - 4;
-            ctx.fillStyle = '#0d0d12'; ctx.fillRect(sX, sY, 4, 14);
+            ctx.fillStyle = '#000000'; ctx.fillRect(sX, sY, 4, 14);
             ctx.fillStyle = '#ffffff'; ctx.fillRect(facing === 'LEFT' ? sX : sX + 2.5, sY, 1.5, 14);
             ctx.fillStyle = '#DE2626'; ctx.fillRect(sX + 1, sY + 3, 2, 8);
           } else {
             const sW = 12, sH = 15, sX = px - 14, sY = py - 3;
-            ctx.fillStyle = '#0d0d12'; ctx.beginPath(); ctx.moveTo(sX, sY); ctx.lineTo(sX + sW, sY); ctx.lineTo(sX + sW, sY + sH - 4); ctx.lineTo(sX + sW / 2, sY + sH); ctx.lineTo(sX, sY + sH - 4); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#000000'; ctx.beginPath(); ctx.moveTo(sX, sY); ctx.lineTo(sX + sW, sY); ctx.lineTo(sX + sW, sY + sH - 4); ctx.lineTo(sX + sW / 2, sY + sH); ctx.lineTo(sX, sY + sH - 4); ctx.closePath(); ctx.fill();
             ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
             ctx.fillStyle = '#DE2626'; ctx.beginPath(); ctx.moveTo(sX + 2, sY + 3); ctx.lineTo(sX + sW - 2, sY + 3); ctx.lineTo(sX + sW / 2, sY + sH - 3); ctx.closePath(); ctx.fill();
           }

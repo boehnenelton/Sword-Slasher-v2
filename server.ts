@@ -91,7 +91,7 @@ app.post('/api/gemini/advisor', async (req, res) => {
 async function startServer() {
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true, host: '0.0.0.0', port: 3000 },
+      server: { middlewareMode: true, host: '127.0.0.1', port: 3000 },
       appType: 'custom',
     });
     app.use(vite.middlewares);
@@ -115,7 +115,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, () => {
+  app.listen(Number(PORT), '127.0.0.1', () => {
     console.log(`[Server] Sword Slasher 2 Express Server running on http://localhost:${PORT}`);
   });
 }

@@ -301,3 +301,5 @@
 - Added full levels: Ganon's Dark Sanctuary, Forgotten Cavern, Hyrule Castle Courtyard, Princess Zelda's Tower Chamber.
 - Built 3-Tab Meta-UI (About/Account, Change Log, Reusable Assets Exporter).
 - Added external Gemini API key toggle `[ ] Enable External Custom Keys`.
+
+## 2026-11-30 - PKG 163: Full-spectrum audit remediation (BEJSON 105a audio/items/objects/sprites/chunks, 3-way combat parity 18/20/48/20, JS runtime table wiring, Compile.py 105a bundle, localhost server.ts, package.json alignment).
