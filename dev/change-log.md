@@ -1,5 +1,11 @@
 # dev/change-log.md - Revision History
 
+## [2.0.0-105 / Package 160] - 2026-12-04
+- **Flask Engine Scope:** Marked `Engines/PY/` as ON HALT across root `README.md`, `Shadow_Link_Awakeing/README.md`, `AGENTS.md`, and `Engines/PY/README.md`. Active parity scoped to React/TS, Vanilla JS, and Experimental Standalone.
+- **Dev Tools Security Hardening:** Fixed path traversal in `Asset_Manager/app.py` (`/api/view/game`, `/api/view/source`) with `realpath` + `commonpath` jailing; locked `/api/recompile` to `TRUSTED_GAME_ROOT` to eliminate chained RCE; enforced strict basename + `.105/.105a.bejson` validation and directory jailing in `Map_Editor/app.py` (`/api/chunk`, `/api/chunk/save`), syncing saves to both `game_data/raw/chunks/` and `public/data/chunks/`.
+- **Cross-Engine Parity (React/TS, Vanilla JS, Experimental):** Registered `shadow_crossbow` in JS `itemRegistry` (35 dmg, 12.0 knockback, 38f cooldown, crimson/white bolt) and added distinct `'bolt'` projectile handling in React `GameViewport.tsx`; wired real `playerArrows` ammo consumption in `Compile.py`; froze physics/movement/AI/actions on `isGameOver` across all 3 engines and wired `START` respawn in `src/App.tsx`; fixed `isDebugMode` desync on realm warps and synced `SettingsModal.tsx` state on open.
+- **Bottom-Left World Map (`Sector 0x38`):** Fixed missing column-0 `chk_uuid` header across all 16 copies of `overworld_grid_chunk_{0_2,1_2,0_3,1_3}.105a.bejson` (14 Fields == 14 Values); integrated `getOverworldSector38Tile`, `castle_exterior` tiles (`20`–`23`), `CASTLE EXT.` 8x8 map label, and `CASTLE 0x38` debug warp across React/TS, Vanilla JS, and recompiled `standalone-game.html`.
+
 ## [2.0.0-105 / Package 156] - 2026-11-21
 - Cleanup only, no behavior change. Removed `public/assets/aistudio/` (10 unreferenced files, about 6.9 MB), orphan components `GameHUD.tsx` and `HorizToolbar.tsx`, 20 unused imports across 6 components, dead state `bundleSize`/`chunkDocSize` in `FlaskSystemModal.tsx`, and unused private fields `boxPoolA`/`boxPoolB` in `physicsEngine.ts`.
 - Header Version/Relational_ID bumped on the 7 touched source files. No library, data, config or Python file was modified.

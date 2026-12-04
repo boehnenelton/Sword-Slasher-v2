@@ -36,7 +36,28 @@ export class Bejson105Engine {
   public activeDialogue: { speaker: string; text: string }[] | null = null;
   public activeDialogueIdx: number = 0;
   public isGameOver: boolean = false;
+  public isGodMode: boolean = false;
   public isVictory: boolean = false;
+
+  public fullHeal() {
+    this.playerHp = this.playerMaxHp;
+    this.magicPoints = this.maxMagicPoints;
+    this.isGameOver = false;
+  }
+
+  public respawnPlayer() {
+    this.fullHeal();
+    if (this.currentLevelSlug === 'overworld_grid') {
+      this.playerX = 1792;
+      this.playerY = 1808;
+    } else if (this.currentLevelSlug === 'debug_chamber') {
+      this.playerX = 320;
+      this.playerY = 320;
+    } else {
+      this.playerX = 256;
+      this.playerY = 256;
+    }
+  }
   public victoryMessage: string = '';
   public playerInventory: GamingItemRecord[] = [];
   public telemetry = {
@@ -64,6 +85,10 @@ export class Bejson105Engine {
       { key: 'biomes', url: '/data/biomes/biomes.105.bejson' },
       { key: 'levels', url: '/data/levels/levels.105.bejson' },
       { key: 'cave_chunk', url: '/data/chunks/cave_chunk_0_0.105.bejson' },
+      { key: 'overworld_chunk_0_2', url: '/data/chunks/overworld_grid_chunk_0_2.105a.bejson' },
+      { key: 'overworld_chunk_1_2', url: '/data/chunks/overworld_grid_chunk_1_2.105a.bejson' },
+      { key: 'overworld_chunk_0_3', url: '/data/chunks/overworld_grid_chunk_0_3.105a.bejson' },
+      { key: 'overworld_chunk_1_3', url: '/data/chunks/overworld_grid_chunk_1_3.105a.bejson' },
       { key: 'actor_stats', url: '/data/actor_stats/actor_stats.105.bejson' },
       { key: 'actors', url: '/data/actors/actors.105.bejson' },
       { key: 'items', url: '/data/items/items.105.bejson' },
@@ -178,6 +203,53 @@ export class Bejson105Engine {
       this.playerX = spawnTileX * 16;
       this.playerY = spawnTileY * 16;
     }
+  }
+
+  private overworldSector38Cache: { ground: number[][]; decor: number[][]; collision: number[][] } | null = null;
+
+  public getOverworldSector38Tile(col: number, row: number): { ground: number; decor: number; solid: boolean } | null {
+    if (col < 0 || col >= 32 || row < 224 || row >= 256) return null;
+    if (!this.overworldSector38Cache) {
+      const ground: number[][] = Array.from({ length: 32 }, () => Array(32).fill(10));
+      const decor: number[][] = Array.from({ length: 32 }, () => Array(32).fill(0));
+      const collision: number[][] = Array.from({ length: 32 }, () => Array(32).fill(0));
+      const quads: { key: string; ox: number; oy: number }[] = [
+        { key: 'overworld_chunk_0_2', ox: 0, oy: 0 },
+        { key: 'overworld_chunk_1_2', ox: 16, oy: 0 },
+        { key: 'overworld_chunk_0_3', ox: 0, oy: 16 },
+        { key: 'overworld_chunk_1_3', ox: 16, oy: 16 }
+      ];
+      for (const q of quads) {
+        const doc = bejsonGaming.getDocument(q.key);
+        if (!doc || !doc.Values || !doc.Values.length) continue;
+        const row0 = doc.Values[0];
+        const fIdx = (name: string, fallback: number) => {
+          const i = doc.Fields.findIndex((f: any) => f.name === name);
+          return i >= 0 ? i : fallback;
+        };
+        try {
+          const gMat = JSON.parse(String(row0[fIdx('chk_ground_layer_matrix_json', 9)]));
+          const dMat = JSON.parse(String(row0[fIdx('chk_decor_layer_matrix_json', 10)]));
+          const cMat = JSON.parse(String(row0[fIdx('chk_collision_bitmask_matrix_json', 12)]));
+          for (let ly = 0; ly < 16; ly++) {
+            for (let lx = 0; lx < 16; lx++) {
+              ground[q.oy + ly][q.ox + lx] = gMat?.[ly]?.[lx] ?? 10;
+              decor[q.oy + ly][q.ox + lx] = dMat?.[ly]?.[lx] ?? 0;
+              collision[q.oy + ly][q.ox + lx] = cMat?.[ly]?.[lx] ?? 0;
+            }
+          }
+        } catch (err) {
+          console.warn('[Overworld 0x38] Failed parsing chunk', q.key, err);
+        }
+      }
+      this.overworldSector38Cache = { ground, decor, collision };
+    }
+    const lr = row - 224;
+    return {
+      ground: this.overworldSector38Cache.ground[lr][col],
+      decor: this.overworldSector38Cache.decor[lr][col],
+      solid: this.overworldSector38Cache.collision[lr][col] === 1
+    };
   }
 
   public triggerOpeningCutscene(): GameEventData | undefined {

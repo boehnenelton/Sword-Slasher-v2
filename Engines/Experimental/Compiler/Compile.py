@@ -203,11 +203,42 @@ def compile_bejson_datasets():
             <span style="color: #71717a;">ACTIVE REALM:</span>
             <span id="label-active-realm" style="color: #34d399; font-weight: bold;">🗡️ [GAME WORLD 1]</span>
           </div>
+
+          <!-- Unified Debug Menu Parity Utilities -->
+          <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 2px;">
+            <button id="btn-toggle-god" style="background: #09090b; border: 1px solid #3f3f46; color: #e4e4e7; border-radius: 6px; padding: 6px 4px; font-size: 10px; font-weight: bold; cursor: pointer; font-family: monospace;">GOD: OFF</button>
+            <button id="btn-debug-heal" style="background: #09090b; border: 1px solid #3f3f46; color: #ffffff; border-radius: 6px; padding: 6px 4px; font-size: 10px; font-weight: bold; cursor: pointer; font-family: monospace;">FULL HEAL</button>
+            <button id="btn-debug-refill" style="background: #09090b; border: 1px solid #3f3f46; color: #ffffff; border-radius: 6px; padding: 6px 4px; font-size: 10px; font-weight: bold; cursor: pointer; font-family: monospace;">REFILL AMMO</button>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;">
+            <button id="btn-warp-debug" style="background: #09090b; border: 1px solid #3f3f46; color: #d4d4d8; border-radius: 6px; padding: 5px 4px; font-size: 9px; cursor: pointer; font-family: monospace;">DEBUG ROOM</button>
+            <button id="btn-warp-cave" style="background: #09090b; border: 1px solid #3f3f46; color: #d4d4d8; border-radius: 6px; padding: 5px 4px; font-size: 9px; cursor: pointer; font-family: monospace;">SHADOW CAVE</button>
+            <button id="btn-warp-overworld" style="background: #09090b; border: 1px solid #3f3f46; color: #d4d4d8; border-radius: 6px; padding: 5px 4px; font-size: 9px; cursor: pointer; font-family: monospace;">OVERWORLD</button>
+            <button id="btn-warp-castle" style="background: #09090b; border: 1px solid #DE2626; color: #ffffff; border-radius: 6px; padding: 5px 4px; font-size: 9px; cursor: pointer; font-family: monospace;">CASTLE 0x38</button>
+          </div>
+          <div id="debug-status-msg" style="display: none; background: #000000; border: 1px solid #DE2626; color: #ffffff; border-radius: 4px; padding: 5px 8px; font-size: 10px; font-family: monospace;"></div>
         </div>
 
         <button id="btn-resume-game" style="background: #DE2626; border: none; color: #fff; padding: 10px; border-radius: 8px; font-weight: bold; font-size: 11px; cursor: pointer; font-family: monospace; letter-spacing: 0.05em; margin-top: 4px;">
           RESUME GAME [SELECT / ESC]
         </button>
+      </div>
+    </div>
+
+    <!-- START: Inventory Sub-Screen Overlay (React SubScreenOverlay Parity) -->
+    <div id="subscreen-overlay" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.90); backdrop-filter: blur(5px); z-index: 998; align-items: center; justify-content: center; padding: 12px;">
+      <div style="background: #000000; border: 2px solid #DE2626; border-radius: 10px; width: 92%; max-width: 440px; padding: 16px; box-shadow: 0 0 32px rgba(222,38,38,0.45); display: flex; flex-direction: column; gap: 12px; font-family: monospace; color: #ffffff;">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #27272a; padding-bottom: 8px;">
+          <span style="font-weight: bold; font-size: 13px; letter-spacing: 0.06em;">INVENTORY SUB-SCREEN [START]</span>
+          <button id="btn-close-subscreen" style="background: #18181b; border: 1px solid #3f3f46; color: #ffffff; border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer;">✕</button>
+        </div>
+        <div style="display: flex; gap: 6px;">
+          <button id="tab-subscreen-yitems" style="flex: 1; background: #DE2626; color: #ffffff; border: 1px solid #DE2626; border-radius: 6px; padding: 6px; font-size: 11px; font-weight: bold; cursor: pointer; font-family: monospace;">Y-ITEMS</button>
+          <button id="tab-subscreen-gear" style="flex: 1; background: #18181b; color: #a1a1aa; border: 1px solid #3f3f46; border-radius: 6px; padding: 6px; font-size: 11px; font-weight: bold; cursor: pointer; font-family: monospace;">EQUIPMENT</button>
+        </div>
+        <div id="subscreen-counters" style="display: flex; justify-content: space-between; background: #09090b; border: 1px solid #27272a; border-radius: 6px; padding: 6px 10px; font-size: 11px; color: #ffffff;"></div>
+        <div id="subscreen-body" style="display: flex; flex-direction: column; gap: 8px; min-height: 140px;"></div>
+        <button id="btn-close-subscreen-bottom" style="background: #DE2626; border: none; color: #ffffff; padding: 9px; border-radius: 6px; font-weight: bold; font-size: 11px; cursor: pointer; font-family: monospace;">CLOSE INVENTORY [START / ESC]</button>
       </div>
     </div>
 
@@ -331,7 +362,56 @@ def compile_bejson_datasets():
     let py = mapWorldHeight / 2 + 40; // 552
     let playerFacing = 'DOWN';
     let playerHp = 120, playerMaxHp = 120;
+    let magicPoints = 100, maxMagicPoints = 100;
+    let isGodMode = false, isGameOver = false;
+    let playerRupees = 250, playerBombs = 10, playerArrows = 30, playerSmallKeys = 2, playerHeartPieces = 3;
     let playerHurtTime = 0;
+    const checkAABBRaw = (ax, ay, aw, ah, bx, by, bw, bh) => (ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by);
+
+    let overworldSector38Cache = null;
+    function getOverworldSector38Tile(col, row) {{
+      if (col < 0 || col >= 32 || row < 224 || row >= 256) return null;
+      if (!overworldSector38Cache) {{
+        const ground = Array.from({{ length: 32 }}, () => Array(32).fill(10));
+        const decor = Array.from({{ length: 32 }}, () => Array(32).fill(0));
+        const collision = Array.from({{ length: 32 }}, () => Array(32).fill(0));
+        const dsMap = (typeof COMPILED_BEJSON_DATA !== 'undefined' && COMPILED_BEJSON_DATA.Datasets) ? COMPILED_BEJSON_DATA.Datasets : {{}};
+        const quads = [
+          {{ key: 'chunks/overworld_grid_chunk_0_2.105a.bejson', ox: 0, oy: 0 }},
+          {{ key: 'chunks/overworld_grid_chunk_1_2.105a.bejson', ox: 16, oy: 0 }},
+          {{ key: 'chunks/overworld_grid_chunk_0_3.105a.bejson', ox: 0, oy: 16 }},
+          {{ key: 'chunks/overworld_grid_chunk_1_3.105a.bejson', ox: 16, oy: 16 }}
+        ];
+        for (const q of quads) {{
+          const doc = dsMap[q.key];
+          if (!doc || !doc.Values || !doc.Values.length) continue;
+          const row0 = doc.Values[0];
+          const fIdx = (name, fb) => {{
+            const i = (doc.Fields || []).findIndex(f => f.name === name);
+            return i >= 0 ? i : fb;
+          }};
+          try {{
+            const gMat = JSON.parse(String(row0[fIdx('chk_ground_layer_matrix_json', 9)]));
+            const dMat = JSON.parse(String(row0[fIdx('chk_decor_layer_matrix_json', 10)]));
+            const cMat = JSON.parse(String(row0[fIdx('chk_collision_bitmask_matrix_json', 12)]));
+            for (let ly = 0; ly < 16; ly++) {{
+              for (let lx = 0; lx < 16; lx++) {{
+                ground[q.oy + ly][q.ox + lx] = gMat?.[ly]?.[lx] ?? 10;
+                decor[q.oy + ly][q.ox + lx] = dMat?.[ly]?.[lx] ?? 0;
+                collision[q.oy + ly][q.ox + lx] = cMat?.[ly]?.[lx] ?? 0;
+              }}
+            }}
+          }} catch (err) {{}}
+        }}
+        overworldSector38Cache = {{ ground, decor, collision }};
+      }}
+      const lr = row - 224;
+      return {{
+        ground: overworldSector38Cache.ground[lr][col],
+        decor: overworldSector38Cache.decor[lr][col],
+        solid: overworldSector38Cache.collision[lr][col] === 1
+      }};
+    }}
     let playerKnockback = {{ vx: 0, vy: 0 }};
     let isMoving = false, isSheathed = false;
     let bHeldTime = 0, isCharging = false;
@@ -573,8 +653,10 @@ def compile_bejson_datasets():
       cooldownFrames: 24,
       useAnimationFrames: 14,
       onExecute: (ctx, engine) => {{
+        if (playerArrows <= 0) return -1;
+        playerArrows = Math.max(0, playerArrows - 1);
         let vx = 0, vy = 0;
-        const arrowSpeed = 5.5;
+        const arrowSpeed = 5.2;
         if (ctx.playerFacing === 'UP') vy = -arrowSpeed;
         if (ctx.playerFacing === 'DOWN') vy = arrowSpeed;
         if (ctx.playerFacing === 'LEFT') vx = -arrowSpeed;
@@ -799,11 +881,15 @@ def compile_bejson_datasets():
       if (k === 'escape') {{
         const o = document.getElementById('select-menu-overlay');
         if (o) o.style.display = 'none';
+        const sub = document.getElementById('subscreen-overlay');
+        if (sub) sub.style.display = 'none';
         toggleSpatialMapOverlay(true);
       }}
       if (k === 'q' || k === 'tab') {{
         e.preventDefault();
-        const nextItem = activeYItem === 'shadow_boomerang' ? 'dark_bow' : 'shadow_boomerang';
+        const yOrder = ['shadow_boomerang', 'dark_bow', 'shadow_crossbow'];
+        const curIdx = yOrder.indexOf(activeYItem);
+        const nextItem = yOrder[(curIdx + 1) % yOrder.length];
         inventoryState.setEquippedYItem(nextItem);
         activeYItem = inventoryState.equippedYItemId || nextItem;
       }}
@@ -1034,17 +1120,19 @@ def compile_bejson_datasets():
             const isHere = isOverworldNow && i === activeSecId;
             const isHome = i === 0x1B;
             const isVis = visitedOverworldSectors.has(i);
+            const isCastle = i === 0x38;
             const hId = i.toString(16).toUpperCase().padStart(2, '0');
             let cellStyle = 'background:rgba(9,9,11,0.7); border:1px solid #27272a; opacity:0.65;';
             if (isHere) cellStyle = 'background:rgba(222,38,38,0.30); border:1px solid #DE2626; box-shadow:0 0 8px rgba(222,38,38,0.6); opacity:1;';
             else if (isHome) cellStyle = 'background:rgba(120,53,15,0.40); border:1px solid rgba(245,158,11,0.8); opacity:1;';
+            else if (isCastle) cellStyle = 'background:rgba(24,24,27,0.9); border:1px solid rgba(222,38,38,0.8); opacity:1;';
             else if (isVis) cellStyle = 'background:rgba(6,78,59,0.30); border:1px solid rgba(16,185,129,0.5); opacity:1;';
             const marker = isHere ? '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#fff;border:2px solid #DE2626;"></span>'
-              : (isHome ? '<span style="color:#fbbf24;font-size:10px;">⌂</span>' : '');
+              : (isHome ? '<span style="color:#fbbf24;font-size:10px;">⌂</span>' : (isCastle ? '<span style="color:#DE2626;font-size:9px;">🏰</span>' : ''));
             gridHtml += `<div style="height:42px; border-radius:4px; padding:3px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; font-size:8px; ${{cellStyle}}">` +
               `<div style="width:100%;display:flex;justify-content:space-between;font-size:7px;color:#a1a1aa;"><span>${{hId}}</span><span>${{c}},${{r}}</span></div>` +
               `<div>${{marker}}</div>` +
-              `<div style="font-size:6px;color:#71717a;text-align:center;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${{isHome ? 'SHADOW CAVE' : 'EMPTY'}}</div>` +
+              `<div style="font-size:6px;color:#a1a1aa;text-align:center;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${{isHome ? 'SHADOW CAVE' : (isCastle ? 'CASTLE EXT.' : 'EMPTY')}}</div>` +
               `</div>`;
           }}
           gridHtml += `</div>`;
@@ -1191,13 +1279,146 @@ def compile_bejson_datasets():
       if (o) o.style.display = 'none';
     }});
 
+    // Unified Debug Menu Parity Handlers
+    const setDebugMsg = (msg) => {{
+      const el = document.getElementById('debug-status-msg');
+      if (el) {{ el.textContent = msg; el.style.display = 'block'; }}
+    }};
+    document.getElementById('btn-toggle-god')?.addEventListener('click', () => {{
+      isGodMode = !isGodMode;
+      const btn = document.getElementById('btn-toggle-god');
+      if (btn) {{
+        btn.textContent = isGodMode ? 'GOD: ON' : 'GOD: OFF';
+        btn.style.background = isGodMode ? '#DE2626' : '#09090b';
+        btn.style.borderColor = isGodMode ? '#DE2626' : '#3f3f46';
+      }}
+      setDebugMsg(isGodMode ? 'GOD MODE ENABLED' : 'GOD MODE DISABLED');
+    }});
+    document.getElementById('btn-debug-heal')?.addEventListener('click', () => {{
+      playerHp = playerMaxHp;
+      magicPoints = maxMagicPoints;
+      isGameOver = false;
+      setDebugMsg('HP 120/120 · MP 100/100 RESTORED');
+    }});
+    document.getElementById('btn-debug-refill')?.addEventListener('click', () => {{
+      playerRupees = Math.max(playerRupees, 250);
+      playerBombs = 10;
+      playerArrows = 30;
+      playerSmallKeys = Math.max(playerSmallKeys, 2);
+      setDebugMsg('AMMO, BOMBS & RUPEES REFILLED');
+    }});
+    document.getElementById('btn-warp-debug')?.addEventListener('click', () => {{
+      if (!isDebugMode) handleToggleDebug();
+      else setDebugRoom('debug_chamber');
+      setDebugMsg('WARPED -> DEBUG CHAMBER');
+    }});
+    document.getElementById('btn-warp-cave')?.addEventListener('click', () => {{
+      if (isDebugMode) handleToggleDebug();
+      setDebugRoom('shadow_cave');
+      px = 256; py = 256;
+      setDebugMsg('WARPED -> SHADOW CAVE');
+    }});
+    document.getElementById('btn-warp-overworld')?.addEventListener('click', () => {{
+      if (isDebugMode) handleToggleDebug();
+      setDebugRoom('overworld_grid');
+      px = 1792; py = 1808;
+      setDebugMsg('WARPED -> OVERWORLD 8x8');
+    }});
+    document.getElementById('btn-warp-castle')?.addEventListener('click', () => {{
+      if (isDebugMode) handleToggleDebug();
+      setDebugRoom('overworld_grid');
+      px = 128; py = 3968;
+      setDebugMsg('WARPED -> CASTLE EXT. (0x38)');
+    }});
+
+    // START: Inventory Sub-Screen Overlay
+    let subScreenTab = 'yItems';
+    const subScreenYItems = [
+      {{ id: 'shadow_boomerang', name: 'Shadow Boomerang', icon: '🪃', description: 'Homing boomerang that returns to Shadow Link and crushes props.' }},
+      {{ id: 'dark_bow', name: 'Dark Bow & Arrows', icon: '🏹', description: 'Fires shadow piercing arrows across distances.' }},
+      {{ id: 'shadow_crossbow', name: 'Shadow Crossbow', icon: '🎯', description: 'Heavy dark crossbow firing high-knockback piercing bolts.' }}
+    ];
+    function renderSubScreenOverlay() {{
+      const countersEl = document.getElementById('subscreen-counters');
+      const bodyEl = document.getElementById('subscreen-body');
+      const tabY = document.getElementById('tab-subscreen-yitems');
+      const tabG = document.getElementById('tab-subscreen-gear');
+      if (tabY && tabG) {{
+        tabY.style.background = subScreenTab === 'yItems' ? '#DE2626' : '#18181b';
+        tabY.style.color = subScreenTab === 'yItems' ? '#ffffff' : '#a1a1aa';
+        tabY.style.borderColor = subScreenTab === 'yItems' ? '#DE2626' : '#3f3f46';
+        tabG.style.background = subScreenTab === 'gear' ? '#DE2626' : '#18181b';
+        tabG.style.color = subScreenTab === 'gear' ? '#ffffff' : '#a1a1aa';
+        tabG.style.borderColor = subScreenTab === 'gear' ? '#DE2626' : '#3f3f46';
+      }}
+      if (countersEl) {{
+        countersEl.innerHTML =
+          `<span>💎 ${{playerRupees}}</span><span>💣 ${{playerBombs}}</span><span>🏹 ${{playerArrows}}</span><span>🔑 ${{playerSmallKeys}}</span><span>❤️ ${{playerHeartPieces}}/4</span>`;
+      }}
+      if (!bodyEl) return;
+      if (subScreenTab === 'yItems') {{
+        bodyEl.innerHTML = subScreenYItems.map(item => {{
+          const selected = item.id === activeYItem;
+          const border = selected ? '#DE2626' : '#27272a';
+          const bg = selected ? '#18181b' : '#09090b';
+          return `<button data-yitem="${{item.id}}" style="text-align:left;background:${{bg}};border:2px solid ${{border}};border-radius:6px;padding:8px 10px;color:#ffffff;cursor:pointer;font-family:monospace;">
+            <div style="font-size:12px;font-weight:bold;">${{item.icon}} ${{item.name}} ${{selected ? '[EQUIPPED]' : ''}}</div>
+            <div style="font-size:10px;color:#a1a1aa;margin-top:2px;">${{item.description}}</div>
+          </button>`;
+        }}).join('');
+        bodyEl.querySelectorAll('button[data-yitem]').forEach(btn => {{
+          btn.addEventListener('click', () => {{
+            const id = btn.getAttribute('data-yitem');
+            if (!id) return;
+            inventoryState.setEquippedYItem(id);
+            activeYItem = inventoryState.equippedYItemId || id;
+            renderSubScreenOverlay();
+          }});
+        }});
+      }} else {{
+        const gear = [
+          {{ icon: '🗡️', name: 'Shadow Blade', status: 'EQUIPPED' }},
+          {{ icon: '🛡️', name: 'Obsidian Shield', status: 'EQUIPPED' }},
+          {{ icon: '🧤', name: 'Power Glove', status: 'IN DEBUG CHEST' }},
+          {{ icon: '👢', name: 'Pegasus Boots', status: 'IN DEBUG CHEST' }}
+        ];
+        bodyEl.innerHTML = gear.map(g =>
+          `<div style="background:#09090b;border:1px solid #27272a;border-radius:6px;padding:8px 10px;display:flex;justify-content:space-between;font-size:11px;">
+            <span>${{g.icon}} ${{g.name}}</span><span style="color:#a1a1aa;">${{g.status}}</span>
+          </div>`
+        ).join('');
+      }}
+    }}
+    function toggleSubScreenOverlay(forceClose = false) {{
+      const overlay = document.getElementById('subscreen-overlay');
+      if (!overlay) return;
+      const isVisible = overlay.style.display === 'flex';
+      if (forceClose || isVisible) {{
+        overlay.style.display = 'none';
+      }} else {{
+        renderSubScreenOverlay();
+        overlay.style.display = 'flex';
+      }}
+    }}
+    document.getElementById('btn-close-subscreen')?.addEventListener('click', () => toggleSubScreenOverlay(true));
+    document.getElementById('btn-close-subscreen-bottom')?.addEventListener('click', () => toggleSubScreenOverlay(true));
+    document.getElementById('tab-subscreen-yitems')?.addEventListener('click', () => {{ subScreenTab = 'yItems'; renderSubScreenOverlay(); }});
+    document.getElementById('tab-subscreen-gear')?.addEventListener('click', () => {{ subScreenTab = 'gear'; renderSubScreenOverlay(); }});
+
     const handleStart = (e) => {{
       if (e) {{ e.preventDefault(); e.stopPropagation(); }}
       dismissIntro();
       document.getElementById('btn-start')?.classList.add('active');
       document.getElementById('row-start')?.classList.add('active');
-      px = mapWorldWidth / 2;
-      py = mapWorldHeight / 2 + 40;
+      if (isGameOver) {{
+        playerHp = playerMaxHp;
+        magicPoints = maxMagicPoints;
+        isGameOver = false;
+        px = mapWorldWidth / 2;
+        py = mapWorldHeight / 2 + 40;
+      }} else {{
+        toggleSubScreenOverlay();
+      }}
       setTimeout(() => {{
         document.getElementById('btn-start')?.classList.remove('active');
         document.getElementById('row-start')?.classList.remove('active');
@@ -1207,6 +1428,7 @@ def compile_bejson_datasets():
     document.getElementById('row-start')?.addEventListener('pointerdown', handleStart);
 
     function executeSwordSlash() {{
+      if (isGameOver) return;
       if (isSheathed) {{ isSheathed = false; return; }}
       if (swordCooldown > 0 || (slashAnim && slashAnim.timer > 0)) return;
 
@@ -1268,7 +1490,10 @@ def compile_bejson_datasets():
     }}
 
     function executeYItem() {{
+      if (isGameOver) return;
       if (activeYItem === 'shadow_crossbow') {{
+        if (playerArrows <= 0) return;
+        playerArrows = Math.max(0, playerArrows - 1);
         const dirVec = playerFacing === 'UP' ? {{ x: 0, y: -1 }} : playerFacing === 'DOWN' ? {{ x: 0, y: 1 }} : playerFacing === 'LEFT' ? {{ x: -1, y: 0 }} : {{ x: 1, y: 0 }};
         _playTone('square', 780, 190, 0.12, 0.22);
         if (typeof otherProjectiles !== 'undefined') {{
@@ -1326,10 +1551,10 @@ def compile_bejson_datasets():
           }}
         }}
       }});
-      playerHp = Math.min(playerMaxHp, playerHp + 10);
     }}
 
     function update() {{
+      if (isGameOver) return;
       tickCount++;
       // Balanced movement speed: 2.2 normal walk, 3.2 shift sprint (Zelda calibrated)
       let speed = keys['shift'] ? 3.2 : 2.2;
@@ -1500,7 +1725,8 @@ def compile_bejson_datasets():
       droppedItems = droppedItems.filter(i => {{
         i.timer--;
         if (Math.hypot(px - i.x, py - i.y) < 16) {{
-          playerHp = Math.min(playerMaxHp, playerHp + (i.type === 'heart' ? 20 : 10));
+          if (i.type === 'heart') playerHp = Math.min(playerMaxHp, playerHp + 20);
+          else if (i.type === 'rupee') playerRupees = Math.min(999, playerRupees + 5);
           return false;
         }}
         return i.timer > 0;
@@ -1592,12 +1818,16 @@ def compile_bejson_datasets():
             cvx = 0; cvy = 0;
           }}
 
-          // Collision with Link during blind charge
-          if (distToPlayer < 18 && playerHurtTime <= 0 && e.hurtTime <= 0) {{
-            playerHp = Math.max(0, playerHp - (e.attack || (e.type === 'guard' ? 15 : 10)));
-            playerHurtTime = 18; // 0.3s player damage stun
+          // Collision with Link during blind charge (16x16 AABB & 24f I-frame parity)
+          const hitPlayer = checkAABBRaw(ex - 8, ey - 8, 16, 16, px - 8, py - 8, 16, 16);
+          if (hitPlayer && playerHurtTime <= 0 && e.hurtTime <= 0 && !isGameOver) {{
+            if (!isGodMode) {{
+              playerHp = Math.max(0, playerHp - (e.attack || (e.type === 'guard' ? 15 : 10)));
+              if (playerHp <= 0) {{ isGameOver = true; }}
+            }}
+            playerHurtTime = 24; // Invincibility frames (24f parity)
             const angle = Math.atan2(py - ey, px - ex);
-            playerKnockback = {{ vx: Math.cos(angle) * 9.5, vy: Math.sin(angle) * 9.5 }};
+            playerKnockback = {{ vx: Math.cos(angle) * 9.0, vy: Math.sin(angle) * 9.0 }};
             state = 'COOLDOWN';
             timer = 40;
             cvx = 0; cvy = 0;
@@ -1744,10 +1974,34 @@ def compile_bejson_datasets():
               ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
             }}
           }} else {{
-            // Empty 8x8 Overworld Grid (4096x4096px, 64 Sectors of 512x512px)
-            const altGrass = (r + c) % 2 === 0;
-            ctx.fillStyle = altGrass ? '#1e3a24' : '#19311e';
-            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            // 8x8 Overworld Grid — Sector 0x38 (Bottom-Left: c 0..31, r 224..255) renders 4 BEJSON 105a chunks
+            const s38 = getOverworldSector38Tile(c, r);
+            if (s38) {{
+              const tileColors = {{
+                1: '#52525b', 4: '#1d4ed8', 5: '#3f3f46', 7: '#991b1b', 8: '#f59e0b',
+                10: '#1e3a24', 11: '#14532d', 12: '#78350f', 14: '#1e1b4b', 15: '#166534',
+                16: '#064e3b', 17: '#15803d', 19: '#eab308',
+                20: '#3f3f46', 21: '#52525b', 22: '#DE2626', 23: '#27272a'
+              }};
+              ctx.fillStyle = tileColors[s38.ground] || '#1e3a24';
+              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+              if (s38.ground === 20 || s38.ground === 21) {{
+                ctx.strokeStyle = '#18181b';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
+              }} else if (s38.ground === 22) {{
+                ctx.fillStyle = '#09090b';
+                ctx.fillRect(tx + 3, ty + 2, tileUnitPx - 6, tileUnitPx - 4);
+              }}
+              if (s38.decor > 0) {{
+                ctx.fillStyle = tileColors[s38.decor] || '#166534';
+                ctx.fillRect(tx + 3, ty + 3, tileUnitPx - 6, tileUnitPx - 6);
+              }}
+            }} else {{
+              const altGrass = (r + c) % 2 === 0;
+              ctx.fillStyle = altGrass ? '#1e3a24' : '#19311e';
+              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            }}
 
             if (c % 32 === 0 || r % 32 === 0) {{
               ctx.strokeStyle = 'rgba(52, 211, 153, 0.22)';
@@ -1989,12 +2243,50 @@ def compile_bejson_datasets():
 
       ctx.restore();
 
-      // Top In-Canvas HUD
-      ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, canvas.width, 32);
-      ctx.fillStyle = '#DE2626'; ctx.font = 'bold 11px monospace';
+      // Top In-Canvas HUD (React -LIFE- Heart Containers & Counters Parity)
+      const cW = canvas.width;
+      ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, cW, 38);
+      ctx.fillStyle = '#18181b'; ctx.fillRect(0, 37, cW, 1);
+
       const curItem = inventoryState.getEquippedYItem();
-      const yItemLabel = curItem ? `${{curItem.icon}} ${{curItem.name.toUpperCase()}}` : (activeYItem === 'shadow_boomerang' ? '🪃 BOOMERANG' : '🏹 DARK BOW');
-      ctx.fillText(`SHADOW LINK | HP: ${{playerHp}}/${{playerMaxHp}} | Y: ${{yItemLabel}}`, 12, 20);
+      const yIcon = curItem ? curItem.icon : (activeYItem === 'shadow_crossbow' ? '🎯' : (activeYItem === 'dark_bow' ? '🏹' : '🪃'));
+      ctx.strokeStyle = '#DE2626'; ctx.lineWidth = 1.5; ctx.strokeRect(8, 5, 28, 28);
+      ctx.fillStyle = '#ffffff'; ctx.font = '14px monospace'; ctx.fillText(yIcon, 14, 24);
+
+      ctx.font = 'bold 10px monospace';
+      ctx.fillStyle = '#34d399'; ctx.fillText(`💎${{playerRupees}}`, 46, 15);
+      ctx.fillStyle = '#a1a1aa'; ctx.fillText(`💣${{playerBombs}}`, 108, 15);
+      ctx.fillStyle = '#f59e0b'; ctx.fillText(`🏹${{playerArrows}}`, 46, 30);
+      ctx.fillStyle = '#eab308'; ctx.fillText(`🔑${{playerSmallKeys}}`, 108, 30);
+
+      // -LIFE- Heart Containers (20 HP per full heart, 10 HP half heart)
+      ctx.fillStyle = '#DE2626'; ctx.font = 'bold 9px monospace'; ctx.fillText('-LIFE-', cW - 150, 13);
+      const totalHearts = Math.ceil(playerMaxHp / 20);
+      const fullHearts = Math.floor(playerHp / 20);
+      const hasHalfHeart = (playerHp % 20) >= 10;
+      const heartStartX = cW - 150, heartStartY = 19;
+      for (let i = 0; i < totalHearts; i++) {{
+        const hX = heartStartX + (i % 8) * 18;
+        const hY = heartStartY + Math.floor(i / 8) * 12;
+        if (i < fullHearts) {{
+          ctx.fillStyle = '#DE2626';
+          ctx.beginPath(); ctx.arc(hX + 3, hY + 3, 3, 0, Math.PI * 2); ctx.arc(hX + 9, hY + 3, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(hX, hY + 4); ctx.lineTo(hX + 6, hY + 11); ctx.lineTo(hX + 12, hY + 4); ctx.fill();
+        }} else if (i === fullHearts && hasHalfHeart) {{
+          ctx.fillStyle = '#f87171'; ctx.fillRect(hX + 2, hY + 2, 8, 8);
+        }} else {{
+          ctx.fillStyle = '#27272a'; ctx.fillRect(hX + 2, hY + 2, 8, 8);
+        }}
+      }}
+
+      if (isGameOver) {{
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.82)'; ctx.fillRect(0, 0, cW, canvas.height);
+        ctx.fillStyle = '#DE2626'; ctx.font = 'bold 24px monospace'; ctx.textAlign = 'center';
+        ctx.fillText('GAME OVER', cW / 2, canvas.height / 2 - 14);
+        ctx.fillStyle = '#FFFFFF'; ctx.font = '12px monospace';
+        ctx.fillText('PRESS START OR SELECT -> FULL HEAL TO RESPAWN', cW / 2, canvas.height / 2 + 16);
+        ctx.textAlign = 'left';
+      }}
 
       // Bottom In-Canvas HUD with O(1) Spatial Sector / Supertile Telemetry
       ctx.fillStyle = '#09090b'; ctx.fillRect(0, canvas.height - 24, canvas.width, 24);

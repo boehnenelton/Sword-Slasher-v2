@@ -5,8 +5,12 @@
 - Experimental engines input 
 
 ## CURRENT INSTRUCTIONS
-**Task 1**
-- Fix the Flask launcher and then put the engine in hold. Ignore Flask for now.
+**ENGINE STATUS NOTE — FLASK ENGINE ON HALT**
+- `Engines/PY/` (Python/Flask engine) is **ON HALT** for now. Do **not** spend remediation or parity effort on Flask.
+- Active parity targets are strictly: **React/TypeScript (`src/`)**, **Vanilla JS (`Engines/JS/`)**, and **Experimental Standalone (`Engines/Experimental/`)**.
+
+**Task 1 (Completed / Archived)**
+- Flask launcher fixed and engine placed on halt. Ignore Flask for now.
 
 **Task 2**
 

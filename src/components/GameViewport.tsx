@@ -46,7 +46,7 @@ interface OtherProjectile {
   y: number;
   vx: number;
   vy: number;
-  type: 'arrow' | 'bomb';
+  type: 'arrow' | 'bolt' | 'bomb';
   timer: number;
 }
 
@@ -373,6 +373,20 @@ export const GameViewport: React.FC<Props> = ({
       if (dir === 'RIGHT') vx = arrowSpeed;
 
       otherProjectilesRef.current.push({ x: px, y: py, vx, vy, type: 'arrow', timer: 55 });
+    } else if (activeItem.id === 'shadow_crossbow') {
+      if (bowCooldownRef.current > 0) return;
+      if (shadowEngine.arrows <= 0) return;
+      shadowEngine.arrows--;
+      bowCooldownRef.current = 38;
+      soundEngine.playSlashSFX();
+      let vx = 0;
+      let vy = 0;
+      const boltSpeed = 6.2;
+      if (dir === 'UP') vy = -boltSpeed;
+      if (dir === 'DOWN') vy = boltSpeed;
+      if (dir === 'LEFT') vx = -boltSpeed;
+      if (dir === 'RIGHT') vx = boltSpeed;
+      otherProjectilesRef.current.push({ x: px, y: py, vx, vy, type: 'bolt', timer: 65 });
     } else if (activeItem.id === 'dark_bombs') {
       if (shadowEngine.bombs <= 0) return;
       shadowEngine.bombs--;
@@ -588,6 +602,12 @@ export const GameViewport: React.FC<Props> = ({
 
       if (playerHurtRef.current > 0) {
         playerHurtRef.current--;
+      }
+
+      // CRITICAL-02: Freeze player movement when Game Over
+      if (bejsonEngine.isGameOver) {
+        dx = 0;
+        dy = 0;
       }
 
       // AABB Bounding Box Collision Check for Player against Map Boundaries & Props
@@ -814,14 +834,17 @@ export const GameViewport: React.FC<Props> = ({
             });
           }
 
-          if (p.type === 'arrow') {
+          if (p.type === 'arrow' || p.type === 'bolt') {
+            const isBolt = p.type === 'bolt';
+            const dmg = isBolt ? 35 : 20;
+            const kbForce = isBolt ? 12.0 : 8.0;
             enemiesRef.current = enemiesRef.current.map(e => {
               if (e.hp > 0 && physicsEngine.checkAABBRaw(nx - 4, ny - 4, 8, 8, e.x - 10, e.y - 10, 20, 20)) {
                 soundEngine.playHitSFX();
-                const newHp = Math.max(0, e.hp - 20);
+                const newHp = Math.max(0, e.hp - dmg);
                 if (newHp === 0) projectilePhysics.spawnDrop(e.x, e.y);
-                const kb = physicsEngine.calculateKnockbackVector(p.x, p.y, e.x, e.y, 8.0);
-                return { ...e, hp: newHp, hurtTime: 10, knockback: kb };
+                const kb = physicsEngine.calculateKnockbackVector(p.x, p.y, e.x, e.y, kbForce);
+                return { ...e, hp: newHp, hurtTime: isBolt ? 16 : 10, knockback: kb };
               }
               return e;
             });
@@ -831,8 +854,8 @@ export const GameViewport: React.FC<Props> = ({
         })
         .filter(p => p.timer > 0);
 
-      // Update Enemy AI & Vector Knockback
-      enemiesRef.current = enemiesRef.current.map(e => {
+      // Update Enemy AI & Vector Knockback (frozen on Game Over)
+      enemiesRef.current = bejsonEngine.isGameOver ? enemiesRef.current : enemiesRef.current.map(e => {
         if (e.hp <= 0) return e;
 
         // Apply Enemy Knockback & Friction
@@ -850,12 +873,17 @@ export const GameViewport: React.FC<Props> = ({
 
         // Check AABB collision with player to deal damage & trigger player knockback
         const hitPlayer = physicsEngine.checkAABBRaw(ex - 8, ey - 8, 16, 16, px - 8, py - 8, 16, 16);
-        if (hitPlayer && playerHurtRef.current <= 0) {
-          bejsonEngine.playerHp = Math.max(0, bejsonEngine.playerHp - e.attack);
+        if (hitPlayer && playerHurtRef.current <= 0 && !bejsonEngine.isGameOver) {
+          if (!bejsonEngine.isGodMode) {
+            bejsonEngine.playerHp = Math.max(0, bejsonEngine.playerHp - e.attack);
+            if (bejsonEngine.playerHp <= 0) {
+              bejsonEngine.isGameOver = true;
+            }
+          }
           soundEngine.playPlayerHurtSFX();
           screenEffects.triggerShake(10, 0.35);
           screenEffects.triggerFlash('#DE2626', 0.55, 0.25);
-          playerHurtRef.current = 24; // Invincibility frames
+          playerHurtRef.current = 24; // Invincibility frames (24f parity)
 
           // Vector knockback on player away from enemy
           playerKnockbackRef.current = physicsEngine.calculateKnockbackVector(ex, ey, px, py, 9.0);
@@ -957,8 +985,32 @@ export const GameViewport: React.FC<Props> = ({
           } else {
             // Empty 8x8 Overworld Grid (4096x4096 px, 64 Sectors of 32x32 metatiles = 512x512 px)
             const altGrass = (r + c) % 2 === 0;
-            ctx.fillStyle = altGrass ? '#1e3a24' : '#19311e';
-            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            const s38 = bejsonEngine.getOverworldSector38Tile(c, r);
+            if (s38) {
+              const tileColors: Record<number, string> = {
+                1: '#52525b', 4: '#1d4ed8', 5: '#3f3f46', 7: '#991b1b', 8: '#f59e0b',
+                10: '#1e3a24', 11: '#14532d', 12: '#78350f', 14: '#1e1b4b', 15: '#166534',
+                16: '#064e3b', 17: '#15803d', 19: '#eab308',
+                20: '#3f3f46', 21: '#52525b', 22: '#DE2626', 23: '#27272a'
+              };
+              ctx.fillStyle = tileColors[s38.ground] || '#1e3a24';
+              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+              if (s38.ground === 20 || s38.ground === 21) {
+                ctx.strokeStyle = '#18181b';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
+              } else if (s38.ground === 22) {
+                ctx.fillStyle = '#09090b';
+                ctx.fillRect(tx + 3, ty + 2, tileUnitPx - 6, tileUnitPx - 4);
+              }
+              if (s38.decor > 0) {
+                ctx.fillStyle = tileColors[s38.decor] || '#166534';
+                ctx.fillRect(tx + 3, ty + 3, tileUnitPx - 6, tileUnitPx - 6);
+              }
+            } else {
+              ctx.fillStyle = altGrass ? '#1e3a24' : '#19311e';
+              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            }
 
             // 512px Sector Boundary Grid Marker (every 32 metatiles)
             if (c % 32 === 0 || r % 32 === 0) {
@@ -1224,6 +1276,11 @@ export const GameViewport: React.FC<Props> = ({
           if (p.type === 'arrow') {
             ctx.fillStyle = '#ffffff';
             ctx.fillRect(p.x - 2, p.y - 2, 5, 5);
+          } else if (p.type === 'bolt') {
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(p.x - 3, p.y - 3, 7, 7);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(p.x - 1, p.y - 1, 3, 3);
           } else if (p.type === 'bomb') {
             ctx.fillStyle = tick % 10 < 5 ? '#DE2626' : '#18181b';
             ctx.beginPath();
@@ -1763,6 +1820,20 @@ export const GameViewport: React.FC<Props> = ({
           ctx.fillStyle = '#27272a';
           ctx.fillRect(hX + 2, hY + 2, 8, 8);
         }
+      }
+
+      // Render Game Over Overlay when HP reaches 0
+      if (bejsonEngine.isGameOver) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#DE2626';
+        ctx.font = 'bold 24px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 14);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '12px monospace';
+        ctx.fillText('PRESS START OR SELECT -> FULL HEAL TO RESPAWN', canvas.width / 2, canvas.height / 2 + 16);
+        ctx.textAlign = 'left';
       }
 
       // Render Screen Effects (Flash, Fade, Letterboxing overlays)

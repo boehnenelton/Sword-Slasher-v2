@@ -36,7 +36,8 @@ export class ShadowEngineState {
 
   public yItems: ShadowItemState[] = [
     { id: 'shadow_boomerang', name: 'Shadow Boomerang', icon: '🪃', category: 'Y_ITEM', unlocked: true, description: 'Homing boomerang that returns to Shadow Link and crushes props.' },
-    { id: 'dark_bow', name: 'Dark Bow & Arrows', icon: '🏹', category: 'Y_ITEM', ammo: 30, maxAmmo: 30, unlocked: true, description: 'Fires shadow piercing arrows across distances.' }
+    { id: 'dark_bow', name: 'Dark Bow & Arrows', icon: '🏹', category: 'Y_ITEM', ammo: 30, maxAmmo: 30, unlocked: true, description: 'Fires shadow piercing arrows across distances.' },
+    { id: 'shadow_crossbow', name: 'Shadow Crossbow', icon: '🎯', category: 'Y_ITEM', ammo: 30, maxAmmo: 30, unlocked: true, description: 'Heavy dark crossbow firing high-knockback piercing bolts.' }
   ];
 
   private listeners: Set<() => void> = new Set();
@@ -60,6 +61,18 @@ export class ShadowEngineState {
 
   public getActiveYItem(): ShadowItemState | undefined {
     return this.yItems.find(i => i.id === this.activeYItemSlug);
+  }
+
+  public refillAll() {
+    this.rupees = Math.max(this.rupees, 250);
+    this.bombs = this.maxBombs;
+    this.arrows = this.maxArrows;
+    this.smallKeys = Math.max(this.smallKeys, 2);
+    this.yItems.forEach(item => {
+      item.unlocked = true;
+      if (typeof item.maxAmmo === 'number') item.ammo = item.maxAmmo;
+    });
+    this.notify();
   }
 }
 

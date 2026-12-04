@@ -6,9 +6,11 @@
  * Version:         300102
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Key, Tv, Volume2, ShieldCheck, Lock, Wrench } from 'lucide-react';
 import { soundEngine } from '../engine/soundEngine';
+import { bejsonEngine } from '../engine/bejsonEngine';
+import { shadowEngine } from '../lib/lib_bejson_Gaming_shadow_engine';
 
 interface Props {
   isOpen: boolean;
@@ -30,6 +32,15 @@ export const SettingsModal: React.FC<Props> = ({
   const [enableExternalKeys, setEnableExternalKeys] = useState(false);
   const [customApiKey, setCustomApiKey] = useState('');
   const [isMuted, setIsMuted] = useState(soundEngine.getIsMuted());
+  const [isGodMode, setIsGodMode] = useState(bejsonEngine.isGodMode);
+  const [debugStatusMsg, setDebugStatusMsg] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsGodMode(bejsonEngine.isGodMode);
+      setDebugStatusMsg('');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -136,6 +147,103 @@ export const SettingsModal: React.FC<Props> = ({
               {isDebugMode ? '🔧 [DEBUG DOMAIN] TEST CHAMBER' : '🗡️ [GAME WORLD 1] CAMPAIGN REALM'}
             </span>
           </div>
+
+          {/* Parity Debug Utilities (Shared across React, Vanilla JS, and Experimental) */}
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <button
+              onClick={() => {
+                const next = !isGodMode;
+                bejsonEngine.isGodMode = next;
+                setIsGodMode(next);
+                setDebugStatusMsg(next ? 'GOD MODE ENABLED' : 'GOD MODE DISABLED');
+                soundEngine.playChimeSFX();
+              }}
+              className={`px-2 py-2 text-[10px] font-bold rounded-lg border font-mono cursor-pointer transition-all ${
+                isGodMode
+                  ? 'bg-[#DE2626] text-white border-[#DE2626]'
+                  : 'bg-zinc-950 text-zinc-200 border-white/10 hover:border-white/30'
+              }`}
+            >
+              {isGodMode ? 'GOD: ON' : 'GOD: OFF'}
+            </button>
+            <button
+              onClick={() => {
+                bejsonEngine.fullHeal();
+                setDebugStatusMsg('HP 120/120 · MP 100/100 RESTORED');
+                soundEngine.playHeartPickupSFX();
+              }}
+              className="px-2 py-2 text-[10px] font-bold rounded-lg border border-white/10 hover:border-white/30 bg-zinc-950 text-white font-mono cursor-pointer"
+            >
+              FULL HEAL
+            </button>
+            <button
+              onClick={() => {
+                shadowEngine.refillAll();
+                setDebugStatusMsg('AMMO, BOMBS & RUPEES REFILLED');
+                soundEngine.playChimeSFX();
+              }}
+              className="px-2 py-2 text-[10px] font-bold rounded-lg border border-white/10 hover:border-white/30 bg-zinc-950 text-white font-mono cursor-pointer"
+            >
+              REFILL AMMO
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-2">
+            <button
+              onClick={() => {
+                if (onToggleDebugMode) onToggleDebugMode(true);
+                setDebugStatusMsg('WARPED -> DEBUG CHAMBER');
+              }}
+              className="px-2 py-1.5 text-[10px] font-mono bg-zinc-950 text-zinc-300 border border-white/10 hover:border-white/30 rounded-lg cursor-pointer"
+            >
+              DEBUG ROOM
+            </button>
+            <button
+              onClick={() => {
+                if (isDebugMode && onToggleDebugMode) onToggleDebugMode(false);
+                bejsonEngine.currentLevelSlug = 'shadow_cave';
+                bejsonEngine.playerX = 256;
+                bejsonEngine.playerY = 256;
+                setDebugStatusMsg('WARPED -> SHADOW CAVE');
+                soundEngine.playChimeSFX();
+              }}
+              className="px-2 py-1.5 text-[10px] font-mono bg-zinc-950 text-zinc-300 border border-white/10 hover:border-white/30 rounded-lg cursor-pointer"
+            >
+              SHADOW CAVE
+            </button>
+            <button
+              onClick={() => {
+                if (isDebugMode && onToggleDebugMode) onToggleDebugMode(false);
+                bejsonEngine.currentLevelSlug = 'overworld_grid';
+                bejsonEngine.playerX = 1792;
+                bejsonEngine.playerY = 1808;
+                setDebugStatusMsg('WARPED -> OVERWORLD 8x8');
+                soundEngine.playChimeSFX();
+              }}
+              className="px-2 py-1.5 text-[10px] font-mono bg-zinc-950 text-zinc-300 border border-white/10 hover:border-white/30 rounded-lg cursor-pointer"
+            >
+              OVERWORLD
+            </button>
+            <button
+              onClick={() => {
+                if (isDebugMode && onToggleDebugMode) onToggleDebugMode(false);
+                bejsonEngine.currentLevelSlug = 'overworld_grid';
+                bejsonEngine.playerX = 128;
+                bejsonEngine.playerY = 3968;
+                setDebugStatusMsg('WARPED -> CASTLE EXT. (0x38)');
+                soundEngine.playChimeSFX();
+              }}
+              className="px-2 py-1.5 text-[10px] font-mono bg-zinc-950 text-white border border-[#DE2626]/70 hover:border-[#DE2626] rounded-lg cursor-pointer"
+            >
+              CASTLE 0x38
+            </button>
+          </div>
+
+          {debugStatusMsg && (
+            <div className="text-[10px] font-mono text-white bg-black border border-[#DE2626] px-2.5 py-1.5 rounded">
+              {debugStatusMsg}
+            </div>
+          )}
         </div>
 
         {/* Gemini API Key Configuration (§11.2 Policy Standard) */}

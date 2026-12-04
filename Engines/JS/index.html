@@ -320,11 +320,42 @@
           <span style="color: #71717a;">ACTIVE REALM:</span>
           <span id="label-active-realm" style="color: #34d399; font-weight: bold;">🗡️ [GAME WORLD 1] SHADOW CAVE</span>
         </div>
+
+        <!-- Unified Debug Menu Parity Utilities -->
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 2px;">
+          <button id="btn-toggle-god" style="background: #09090b; border: 1px solid #3f3f46; color: #e4e4e7; border-radius: 6px; padding: 6px 4px; font-size: 10px; font-weight: bold; cursor: pointer; font-family: monospace;">GOD: OFF</button>
+          <button id="btn-debug-heal" style="background: #09090b; border: 1px solid #3f3f46; color: #ffffff; border-radius: 6px; padding: 6px 4px; font-size: 10px; font-weight: bold; cursor: pointer; font-family: monospace;">FULL HEAL</button>
+          <button id="btn-debug-refill" style="background: #09090b; border: 1px solid #3f3f46; color: #ffffff; border-radius: 6px; padding: 6px 4px; font-size: 10px; font-weight: bold; cursor: pointer; font-family: monospace;">REFILL AMMO</button>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;">
+          <button id="btn-warp-debug" style="background: #09090b; border: 1px solid #3f3f46; color: #d4d4d8; border-radius: 6px; padding: 5px 4px; font-size: 9px; cursor: pointer; font-family: monospace;">DEBUG ROOM</button>
+          <button id="btn-warp-cave" style="background: #09090b; border: 1px solid #3f3f46; color: #d4d4d8; border-radius: 6px; padding: 5px 4px; font-size: 9px; cursor: pointer; font-family: monospace;">SHADOW CAVE</button>
+          <button id="btn-warp-overworld" style="background: #09090b; border: 1px solid #3f3f46; color: #d4d4d8; border-radius: 6px; padding: 5px 4px; font-size: 9px; cursor: pointer; font-family: monospace;">OVERWORLD</button>
+          <button id="btn-warp-castle" style="background: #09090b; border: 1px solid #DE2626; color: #ffffff; border-radius: 6px; padding: 5px 4px; font-size: 9px; cursor: pointer; font-family: monospace;">CASTLE 0x38</button>
+        </div>
+        <div id="debug-status-msg" style="display: none; background: #000000; border: 1px solid #DE2626; color: #ffffff; border-radius: 4px; padding: 5px 8px; font-size: 10px; font-family: monospace;"></div>
       </div>
 
       <button id="btn-resume-game" style="background: #DE2626; border: none; color: #fff; padding: 10px; border-radius: 8px; font-weight: bold; font-size: 11px; cursor: pointer; font-family: monospace; letter-spacing: 0.05em; margin-top: 4px;">
         RESUME GAME [SELECT / ESC]
       </button>
+    </div>
+  </div>
+
+  <!-- START: Inventory Sub-Screen Overlay (React SubScreenOverlay Parity) -->
+  <div id="subscreen-overlay" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.90); backdrop-filter: blur(5px); z-index: 998; align-items: center; justify-content: center; padding: 12px;">
+    <div style="background: #000000; border: 2px solid #DE2626; border-radius: 10px; width: 92%; max-width: 440px; padding: 16px; box-shadow: 0 0 32px rgba(222,38,38,0.45); display: flex; flex-direction: column; gap: 12px; font-family: monospace; color: #ffffff;">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #27272a; padding-bottom: 8px;">
+        <span style="font-weight: bold; font-size: 13px; letter-spacing: 0.06em;">INVENTORY SUB-SCREEN [START]</span>
+        <button id="btn-close-subscreen" style="background: #18181b; border: 1px solid #3f3f46; color: #ffffff; border-radius: 6px; padding: 3px 8px; font-size: 12px; cursor: pointer;">✕</button>
+      </div>
+      <div style="display: flex; gap: 6px;">
+        <button id="tab-subscreen-yitems" style="flex: 1; background: #DE2626; color: #ffffff; border: 1px solid #DE2626; border-radius: 6px; padding: 6px; font-size: 11px; font-weight: bold; cursor: pointer; font-family: monospace;">Y-ITEMS</button>
+        <button id="tab-subscreen-gear" style="flex: 1; background: #18181b; color: #a1a1aa; border: 1px solid #3f3f46; border-radius: 6px; padding: 6px; font-size: 11px; font-weight: bold; cursor: pointer; font-family: monospace;">EQUIPMENT</button>
+      </div>
+      <div id="subscreen-counters" style="display: flex; justify-content: space-between; background: #09090b; border: 1px solid #27272a; border-radius: 6px; padding: 6px 10px; font-size: 11px; color: #ffffff;"></div>
+      <div id="subscreen-body" style="display: flex; flex-direction: column; gap: 8px; min-height: 140px;"></div>
+      <button id="btn-close-subscreen-bottom" style="background: #DE2626; border: none; color: #ffffff; padding: 9px; border-radius: 6px; font-weight: bold; font-size: 11px; cursor: pointer; font-family: monospace;">CLOSE INVENTORY [START / ESC]</button>
     </div>
   </div>
 

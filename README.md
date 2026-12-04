@@ -6,6 +6,9 @@
 
 **Sword Slasher RPG: Shadow Link's Awakening** (`Sword Slasher 2`) is a top-down 2.5D action-RPG engine and multi-runtime simulation suite driven by decoupled BEJSON 105 data matrices. All tile maps, spatial sector coordinates, underworld supertiles, actor stats, physics parameters, items, audio synthesizer profiles, and event scripts live in pure BEJSON 105 tables executed across three parity engines: the TypeScript React Client (`src/`), the Vanilla JavaScript Parity Engine (`Engines/JS/`), and the Single-File Experimental HTML Compiler (`Engines/Experimental/`).
 
+> [!NOTE]
+> **Flask Engine On Halt:** `Engines/PY/` (Python/Flask server engine) is currently **on halt**. Active development and cross-engine parity cover **React/TypeScript (`src/`)**, **Vanilla JS (`Engines/JS/`)**, and **Experimental Standalone (`Engines/Experimental/`)** only.
+
 ![Shadow Cave Home Base & Spatial HUD](Images/React_Engine/02_shadow_cave_home_base.png)
 *_Figure 1: Shadow Cave Home Base (Underworld Supertile 0x00) with In-Canvas HUD and Spatial Telemetry_*
 

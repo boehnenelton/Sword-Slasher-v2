@@ -121,6 +121,7 @@ export const WorldMapOverlay: React.FC<Props> = ({ isOpen, onClose }) => {
                 {spatialWorldEngine.overworldSectors.map(sec => {
                   const isPlayerHere = isCurrentlyOverworld && sec.sectorId === activeSectorId;
                   const isHomeSector = sec.sectorId === SPATIAL_CONSTANTS.HOME_OVERWORLD_SECTOR_ID;
+                  const isCastleSector = sec.sectorId === 0x38;
                   const isVisited = spatialWorldEngine.isOverworldSectorVisited(sec.sectorId);
                   const hexId = sec.sectorId.toString(16).toUpperCase().padStart(2, '0');
 
@@ -132,6 +133,8 @@ export const WorldMapOverlay: React.FC<Props> = ({ isOpen, onClose }) => {
                           ? 'bg-[#DE2626]/30 border-[#DE2626] ring-1 ring-[#DE2626]'
                           : isHomeSector
                           ? 'bg-amber-950/40 border-amber-500/80'
+                          : isCastleSector
+                          ? 'bg-zinc-900 border-[#DE2626]/80'
                           : isVisited
                           ? 'bg-emerald-950/30 border-emerald-700/50'
                           : 'bg-zinc-950/70 border-zinc-800/70 opacity-60'
@@ -155,8 +158,8 @@ export const WorldMapOverlay: React.FC<Props> = ({ isOpen, onClose }) => {
                         )}
                       </div>
 
-                      <div className="text-[6px] text-zinc-500 truncate w-full text-center">
-                        {isHomeSector ? 'SHADOW CAVE' : 'EMPTY'}
+                      <div className="text-[6px] text-zinc-400 truncate w-full text-center">
+                        {isHomeSector ? 'SHADOW CAVE' : isCastleSector ? 'CASTLE EXT.' : 'EMPTY'}
                       </div>
                     </div>
                   );

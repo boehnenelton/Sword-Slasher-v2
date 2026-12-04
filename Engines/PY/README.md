@@ -1,5 +1,7 @@
 # Engines/PY — Flask Parity Engine
 
+> **STATUS: ON HALT** — The Python/Flask engine (`Engines/PY/`) is currently **on halt** and excluded from active parity work. Active development and remediation focus exclusively on **React/TypeScript (`src/`)**, **Vanilla JS (`Engines/JS/`)**, and **Experimental Standalone (`Engines/Experimental/`)**.
+
 Isolated Python/Flask runtime for Sword Slasher RPG. Driven only by `Engines/PY/config.json`; reads the shared BEJSON data in root `game_data/raw/`. No React/JS dependency.
 
 ## Layout (project root)

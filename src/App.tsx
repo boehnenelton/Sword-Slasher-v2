@@ -155,7 +155,14 @@ export default function App() {
             <GameViewport
               onTriggerDialogue={evt => setActiveDialogue(evt)}
               crtEnabled={crtEnabled}
-              onOpenInventory={() => setIsSubScreenOpen(true)}
+              onOpenInventory={() => {
+                if (bejsonEngine.isGameOver) {
+                  bejsonEngine.respawnPlayer();
+                  soundEngine.playHeartPickupSFX();
+                } else {
+                  setIsSubScreenOpen(true);
+                }
+              }}
               onOpenSettings={() => setIsSettingsOpen(true)}
               onOpenWorldMap={() => setIsWorldMapOpen(true)}
               isDebugMode={isDebugMode}
