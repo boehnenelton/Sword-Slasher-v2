@@ -1,3 +1,4 @@
+// @bejson:mod id=bejson_types deps=bejson_errors
 /**
  * Library:        lib_bejson_Core_bejson_types.ts
  * Family:         Core
@@ -7,8 +8,8 @@
  * Author:         Elton Boehnen
  * Contact:        eltonboehnen@gmail.com | boehnenelton2024.pages.dev | github.com/boehnenelton
  * Format_Creator: Elton Boehnen
- * RELATIONAL_ID:  fbb31187-7f51-4d63-85fe-320b9c179a56
- * Release_Version: 301
+ * RELATIONAL_ID:  0f29e77d-a71c-4075-9c06-09a6ae3d90f2
+ * Release_Version: 320
  *
  * Changelog:
  *   2.9.1 - 2026-10-30: MFDBDatabaseMeta gains optional network_role.
@@ -52,7 +53,7 @@
 // Primitive and union types
 // ---------------------------------------------------------------------------
 
-export type BEJSONVersion = "104" | "104a" | "104db" | "105" | "105a" | "105db";
+export type BEJSONVersion = "105" | "105a" | "105SF";
 
 export type BEJSONFieldType =
   | "string"
@@ -103,7 +104,7 @@ export interface BEJSONDocument {
   Values: BEJSONValue[][];
   
   Parent_Hierarchy?: string;
-  [key: string]: unknown; // custom 104a headers + index access
+  [key: string]: unknown; // custom 105a headers + index access
 }
 
 // ---------------------------------------------------------------------------
@@ -384,3 +385,8 @@ export const CORE_NESTING_ERRORS = {
 } as const;
 
 export type CoreNestingErrorCode = typeof CORE_NESTING_ERRORS[keyof typeof CORE_NESTING_ERRORS];
+// BEJSON SF (104SF / 105SF) & legacy DB isolation error codes (86-89)
+export const E_SF_ENTITY_KEY_MISMATCH    = 86;
+export const E_SF_INVALID_ENTITY_NAME    = 87;
+export const E_SF_DUPLICATE_RECORD_UUID  = 88;
+export const E_SF_DEPRECATED_DB_REDIRECT = 89;

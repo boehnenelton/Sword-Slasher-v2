@@ -609,6 +609,27 @@ class SoundEngine {
     }
   }
 
+  public playShieldBlockSFX(isPerfect: boolean = false) {
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain || this.isMuted) return;
+    const now = this.ctx.currentTime;
+    const freqs = isPerfect ? [1046.5, 1567.98, 2093.0] : [360, 540];
+    freqs.forEach((f, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = isPerfect ? 'triangle' : 'square';
+      osc.frequency.setValueAtTime(f, now + idx * 0.025);
+      osc.frequency.exponentialRampToValueAtTime(f * (isPerfect ? 1.15 : 0.72), now + idx * 0.025 + (isPerfect ? 0.2 : 0.1));
+      gain.gain.setValueAtTime(isPerfect ? 0.42 : 0.34, now + idx * 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.025 + (isPerfect ? 0.22 : 0.11));
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now + idx * 0.025);
+      osc.stop(now + idx * 0.025 + (isPerfect ? 0.23 : 0.12));
+    });
+  }
+
   public playHeartPickupSFX() {
     if (!this.playSfxBySlug('heart_pickup')) {
       this.initCtx();
@@ -709,6 +730,122 @@ class SoundEngine {
     }
   }
 
+  public playGanonCallSFX() {
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain || this.isMuted) return;
+    const now = this.ctx.currentTime;
+    // Deep ominous dissonant brass/demonic resonance call
+    [55, 65.41, 77.78].forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.78, now + 0.95);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(420, now);
+      filter.frequency.linearRampToValueAtTime(140, now + 0.95);
+      gain.gain.setValueAtTime(0.01, now);
+      gain.gain.linearRampToValueAtTime(idx === 0 ? 0.34 : 0.2, now + 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.96);
+    });
+  }
+
+  public playHeartbeatSFX() {
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain || this.isMuted) return;
+    const now = this.ctx.currentTime;
+    [0, 0.26].forEach((offset, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(idx === 0 ? 64 : 54, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(28, now + offset + 0.18);
+      gain.gain.setValueAtTime(idx === 0 ? 0.55 : 0.42, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.2);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.21);
+    });
+  }
+
+  public playTorchIgniteSFX() {
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain || this.isMuted) return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(320, now);
+      filter.frequency.exponentialRampToValueAtTime(1600, now + 0.14);
+      filter.frequency.exponentialRampToValueAtTime(480, now + 0.34);
+      filter.Q.setValueAtTime(1.8, now);
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.02, now);
+      gain.gain.linearRampToValueAtTime(0.45, now + 0.06);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
+      src.start(now);
+      src.stop(now + 0.36);
+    }
+    const pop = this.ctx.createOscillator();
+    const popGain = this.ctx.createGain();
+    pop.type = 'triangle';
+    pop.frequency.setValueAtTime(180, now);
+    pop.frequency.exponentialRampToValueAtTime(65, now + 0.12);
+    popGain.gain.setValueAtTime(0.28, now);
+    popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    pop.connect(popGain);
+    popGain.connect(this.sfxGain);
+    pop.start(now);
+    pop.stop(now + 0.13);
+  }
+
+  public playIllusionShatterSFX() {
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain || this.isMuted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.42);
+    gain.gain.setValueAtTime(0.48, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.45);
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.setValueAtTime(1800, now);
+      filter.frequency.exponentialRampToValueAtTime(260, now + 0.36);
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.42, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      src.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(this.sfxGain);
+      src.start(now);
+      src.stop(now + 0.39);
+    }
+  }
+
   // --- ENVIRONMENTAL BIOME AUDIO PROFILE SYNTHESIZER ---
   private ambientOsc: OscillatorNode | null = null;
   private ambientGain: GainNode | null = null;
@@ -787,7 +924,9 @@ class SoundEngine {
         try {
           this.ambientOsc?.stop();
           this.ambientOsc?.disconnect();
-        } catch (_) {}
+        } catch (err) {
+          console.warn('[SoundEngine] Failed stopping ambient biome drone:', err);
+        }
         this.ambientOsc = null;
         this.ambientGain = null;
         this.ambientFilter = null;

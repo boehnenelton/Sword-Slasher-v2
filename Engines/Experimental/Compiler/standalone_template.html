@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Sword Slasher 2: Shadow Link's Awakening (Standalone Single-File Engine)</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+    body { background-color: #000000; color: #FFFFFF; font-family: monospace; display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-height: 100vh; overflow-x: hidden; }
+    header { background: #09090b; border-bottom: 2px solid #DE2626; padding: 8px 16px; width: 100%; display: flex; justify-content: space-between; align-items: center; flex-shrink: 0; }
+    h1 { color: #FFFFFF; font-size: 14px; letter-spacing: 1px; text-transform: uppercase; font-weight: bold; }
+    .badge { background: #DE2626; color: #FFFFFF; font-size: 10px; font-weight: bold; padding: 2px 6px; border-radius: 4px; margin-left: 6px; }
+    .subtitle { color: #DE2626; font-size: 10px; margin-top: 2px; }
+    main { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; background: #050505; position: relative; padding: 6px; width: 100%; }
+    #canvas-container { border: 3px solid #DE2626; box-shadow: 0 0 30px rgba(222,38,38,0.4); background: #000000; position: relative; width: 448px; height: 448px; max-width: 90vw; max-height: 90vw; aspect-ratio: 1 / 1; }
+    canvas { display: block; image-rendering: pixelated; width: 100%; height: 100%; }
+    #gamepad-deck { width: 100%; max-width: 640px; background: rgba(9, 9, 11, 0.95); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 6px 12px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.8); flex-shrink: 0; touch-action: none; }
+    .joystick-outer { position: relative; width: 116px; height: 116px; background: #18181b; border: 2px solid rgba(255,255,255,0.25); border-radius: 50%; display: flex; align-items: center; justify-content: center; touch-action: none; cursor: pointer; }
+    .joystick-outer.active { border-color: #DE2626; box-shadow: 0 0 16px rgba(222,38,38,0.45); }
+    .joystick-knob { position: absolute; width: 48px; height: 48px; background: #FFFFFF; border: 2px solid #FFFFFF; border-radius: 50%; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+    .joystick-core { width: 18px; height: 18px; background: #000000; border-radius: 50%; border: 1px solid #71717a; }
+    .joystick-knob.active, .joystick-outer.active .joystick-knob { background: #DE2626; border-color: #f87171; }
+    .joystick-knob.active .joystick-core, .joystick-outer.active .joystick-core { background: #FFFFFF; border-color: #FFFFFF; }
+    .center-pills { display: flex; flex-direction: column; align-items: center; gap: 8px; background: rgba(24, 24, 27, 0.85); padding: 8px 12px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; }
+    .pill-row { display: flex; align-items: center; gap: 6px; cursor: pointer; touch-action: none; }
+    .pill-btn { width: 32px; height: 10px; background: #FFFFFF; border: 1px solid #FFFFFF; border-radius: 8px; transform: rotate(-15deg); cursor: pointer; }
+    .pill-row:active .pill-btn, .pill-btn.active { background: #DE2626; border-color: #f87171; }
+    .pill-label { font-size: 8px; font-weight: bold; color: #a1a1aa; text-transform: uppercase; letter-spacing: 1px; pointer-events: none; }
+    .action-cluster { position: relative; width: 128px; height: 128px; background: rgba(24, 24, 27, 0.85); border: 1px solid rgba(255,255,255,0.12); border-radius: 50%; display: flex; align-items: center; justify-content: center; touch-action: none; }
+    .act-btn { position: absolute; width: 44px; height: 44px; border-radius: 50%; font-size: 16px; font-weight: 900; color: #000000; background: #FFFFFF; border: 2px solid #FFFFFF; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 12px rgba(255,255,255,0.25); touch-action: none; }
+    .btn-x { top: 2px; left: 42px; }
+    .btn-y { top: 42px; left: 2px; }
+    .btn-b { bottom: 2px; left: 42px; }
+    .btn-a { top: 42px; right: 2px; }
+    .act-btn:active, .act-btn.active { background: #DE2626; color: #FFFFFF; border-color: #f87171; transform: scale(0.92); }
+    #intro-screen { position: absolute; inset: 0; z-index: 100; background: #050204; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; }
+    #dialog-box { display: none; position: absolute; left: 10px; right: 10px; bottom: 28px; z-index: 50; background: rgba(0, 0, 0, 0.94); border: 2px solid #DE2626; border-radius: 8px; padding: 10px 12px; font-family: monospace; }
+    footer { background: #09090b; border-top: 1px solid #27272a; padding: 6px 20px; font-size: 10px; color: #71717a; text-align: center; flex-shrink: 0; width: 100%; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Sword Slasher 2: Shadow Link's Awakening <span class="badge">STANDALONE v300</span></h1>
+      <div class="subtitle">BEJSON 105 Pure Data Engine · O(1) Field Map Cache</div>
+    </div>
+    <div style="font-size: 11px; color: #34d399; font-weight: bold;">OFFLINE READY</div>
+  </header>
+
+  <main>
+    <div id="canvas-container">
+      <div id="intro-screen">
+        <h2 style="font-size: 22px; color: #FFFFFF; letter-spacing: 2px; margin-bottom: 6px;">SHADOW LINK</h2>
+        <p style="font-size: 10px; color: #DE2626; font-weight: bold; letter-spacing: 1px; margin-bottom: 18px;">THE SACRED REALM NEXUS</p>
+        <button id="btn-start-game" style="padding: 10px 24px; background: #DE2626; color: #FFFFFF; font-size: 12px; font-weight: bold; font-family: monospace; border: 1px solid #f87171; border-radius: 8px; cursor: pointer; letter-spacing: 1px;">BEGIN MANDATE</button>
+        <p style="font-size: 9px; color: #71717a; margin-top: 16px;">Author: Elton Boehnen · BEJSON 105 Pure Data Runtime</p>
+      </div>
+      <canvas id="gameCanvas" width="448" height="448"></canvas>
+      <div id="debug-mode-badge" style="display:none; position:absolute; top:42px; left:10px; background:rgba(245,158,11,0.25); border:1px solid #f59e0b; color:#fcd34d; font-size:9px; font-weight:bold; padding:2px 6px; border-radius:4px; pointer-events:none;">DEBUG MODE</div>
+      <div id="dialog-box">
+        <div id="dialog-speaker" style="color:#DE2626; font-size:10px; font-weight:bold; margin-bottom:4px;"></div>
+        <div id="dialog-text" style="color:#FFFFFF; font-size:11px; line-height:1.4;"></div>
+        <div style="color:#a1a1aa; font-size:9px; margin-top:6px; text-align:right;">[A / SPACE] CONTINUE</div>
+      </div>
+    </div>
+
+    <!-- SELECT: System & Debug Overlay -->
+    <div id="select-menu-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.9); z-index:999; align-items:center; justify-content:center;">
+      <div style="background:#09090b; border:2px solid #DE2626; border-radius:10px; width:92%; max-width:420px; padding:18px; display:flex; flex-direction:column; gap:12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #27272a; padding-bottom:8px;">
+          <span style="font-weight:bold; font-size:13px;">SYSTEM &amp; DEBUG SETTINGS</span>
+          <button id="btn-close-select" style="background:#27272a; border:1px solid #3f3f46; color:#FFFFFF; border-radius:4px; padding:2px 8px; cursor:pointer;">X</button>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; background:#18181b; padding:10px; border-radius:6px;">
+          <span style="font-size:11px; color:#fbbf24; font-weight:bold;">DEBUG MODE (ENABLES WARPS)</span>
+          <button id="btn-toggle-debug" style="background:#27272a; border:1px solid #52525b; color:#FFFFFF; border-radius:6px; padding:5px 12px; font-size:10px; font-weight:bold; cursor:pointer; font-family:monospace;">DEBUG: OFF</button>
+        </div>
+        <div id="debug-warp-panel" style="display:none; grid-template-columns:repeat(2,1fr); gap:6px;">
+          <button id="btn-warp-cave" style="background:#000; border:1px solid #3f3f46; color:#FFF; padding:6px; border-radius:6px; font-size:10px; cursor:pointer; font-family:monospace;">SHADOW CAVE</button>
+          <button id="btn-warp-overworld" style="background:#000; border:1px solid #3f3f46; color:#FFF; padding:6px; border-radius:6px; font-size:10px; cursor:pointer; font-family:monospace;">CORRUPTED HYRULE</button>
+          <button id="btn-warp-tower" style="background:#000; border:1px solid #DE2626; color:#FFF; padding:6px; border-radius:6px; font-size:10px; cursor:pointer; font-family:monospace;">GANON'S TOWER</button>
+          <button id="btn-warp-debug" style="background:#000; border:1px solid #f59e0b; color:#fbbf24; padding:6px; border-radius:6px; font-size:10px; cursor:pointer; font-family:monospace;">DEBUG CHAMBER</button>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(2,1fr); gap:6px;">
+          <button id="btn-toggle-god" style="background:#000; border:1px solid #3f3f46; color:#FFF; padding:6px; border-radius:6px; font-size:10px; cursor:pointer; font-family:monospace;">GOD: OFF</button>
+          <button id="btn-debug-heal" style="background:#000; border:1px solid #3f3f46; color:#FFF; padding:6px; border-radius:6px; font-size:10px; cursor:pointer; font-family:monospace;">FULL HEAL</button>
+        </div>
+        <button id="btn-resume-game" style="background:#DE2626; border:none; color:#FFFFFF; padding:9px; border-radius:6px; font-weight:bold; font-size:11px; cursor:pointer; font-family:monospace;">RESUME GAME</button>
+      </div>
+    </div>
+
+    <!-- START: Inventory Sub-Screen Overlay -->
+    <div id="subscreen-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.92); z-index:998; align-items:center; justify-content:center;">
+      <div style="background:#000000; border:2px solid #DE2626; border-radius:10px; width:92%; max-width:420px; padding:16px; display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #27272a; padding-bottom:8px;">
+          <span style="font-weight:bold; font-size:12px;">INVENTORY &amp; LOADOUT [START]</span>
+          <button id="btn-close-subscreen" style="background:#18181b; border:1px solid #3f3f46; color:#FFFFFF; border-radius:4px; padding:2px 8px; cursor:pointer;">X</button>
+        </div>
+        <div id="subscreen-body" style="display:flex; flex-direction:column; gap:6px;"></div>
+        <button id="btn-close-subscreen-bottom" style="background:#DE2626; border:none; color:#FFFFFF; padding:8px; border-radius:6px; font-weight:bold; font-size:11px; cursor:pointer; font-family:monospace;">CLOSE</button>
+      </div>
+    </div>
+
+    <div id="gamepad-deck">
+      <div id="joystick" class="joystick-outer">
+        <div id="joystick-knob" class="joystick-knob"><div class="joystick-core"></div></div>
+      </div>
+      <div class="center-pills">
+        <div id="row-start" class="pill-row"><button id="btn-start" class="pill-btn"></button><span class="pill-label">START</span></div>
+        <div id="row-select" class="pill-row"><button id="btn-select" class="pill-btn"></button><span class="pill-label">SELECT</span></div>
+      </div>
+      <div class="action-cluster">
+        <button id="btn-x" class="act-btn btn-x">X</button>
+        <button id="btn-y" class="act-btn btn-y">Y</button>
+        <button id="btn-b" class="act-btn btn-b">B</button>
+        <button id="btn-a" class="act-btn btn-a">A</button>
+      </div>
+    </div>
+  </main>
+
+  <footer>Author: Elton Boehnen · boehnenelton2024@gmail.com · BEJSON 105 Pure Data Standalone Engine</footer>
+
+  <script>
+    const EMBEDDED_BEJSON_BUNDLE = /*__BEJSON_BUNDLE_PAYLOAD__*/;
+
+    // O(1) Field Map Cache with boundary-layer whitespace sanitization (zero positional indexing)
+    class BejsonFieldCache {
+      constructor() {
+        this.docs = new Map();
+        this.fieldMaps = new Map();
+      }
+      sanitize(v) { return typeof v === 'string' ? v.trim() : v; }
+      register(docKey, doc) {
+        if (!doc || !Array.isArray(doc.Fields)) return;
+        this.docs.set(docKey, doc);
+        const map = new Map();
+        doc.Fields.forEach((f, idx) => {
+          if (f && typeof f.name === 'string') map.set(f.name.trim(), idx);
+        });
+        this.fieldMaps.set(docKey, map);
+      }
+      get(docKey, row, fieldName) {
+        const map = this.fieldMaps.get(docKey);
+        if (!map || !Array.isArray(row)) return null;
+        const idx = map.get(this.sanitize(fieldName));
+        if (idx === undefined || idx < 0 || idx >= row.length) return null;
+        return this.sanitize(row[idx]);
+      }
+      getDoc(docKey) { return this.docs.get(docKey) || null; }
+    }
+
+    const bejson = new BejsonFieldCache();
+    if (EMBEDDED_BEJSON_BUNDLE && EMBEDDED_BEJSON_BUNDLE.Datasets) {
+      for (const [relPath, doc] of Object.entries(EMBEDDED_BEJSON_BUNDLE.Datasets)) {
+        const norm = relPath.replace(/\\/g, '/');
+        bejson.register(norm, doc);
+        const base = norm.split('/').pop().replace(/\.105a?\.bejson$|\.json$/i, '');
+        bejson.register(base, doc);
+      }
+    }
+
+    // Web Audio Retro Synth
+    let audioCtx = null;
+    function initAudio() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(err => console.warn('[Audio] Resume warning:', err));
+      }
+    }
+    function playTone(f1, f2, dur, type = 'sawtooth', vol = 0.28) {
+      initAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f1, now);
+      if (f2 !== f1) osc.frequency.exponentialRampToValueAtTime(Math.max(1, f2), now + dur);
+      gain.gain.setValueAtTime(vol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur);
+    }
+
+    // Parse BEJSON Levels, Weapons & Dialogs via O(1) Field Map Cache
+    const levelsBySlug = new Map();
+    const levelsDoc = bejson.getDoc('levels');
+    if (levelsDoc && Array.isArray(levelsDoc.Values)) {
+      for (const row of levelsDoc.Values) {
+        const slug = String(bejson.get('levels', row, 'lvl_slug_code') || '');
+        if (!slug) continue;
+        levelsBySlug.set(slug, {
+          uuid: String(bejson.get('levels', row, 'lvl_uuid') || ''),
+          slug,
+          title: String(bejson.get('levels', row, 'lvl_display_title') || slug),
+          width: Number(bejson.get('levels', row, 'lvl_width_tiles_count')) || 32,
+          height: Number(bejson.get('levels', row, 'lvl_height_tiles_count')) || 32,
+          tileSize: Number(bejson.get('levels', row, 'lvl_tile_unit_size_px')) || 16,
+          victoryType: String(bejson.get('levels', row, 'lvl_victory_condition_type') || ''),
+          isEnabled: bejson.get('levels', row, 'lvl_is_enabled_flag') !== false
+        });
+      }
+    }
+
+    const dialogsBySlug = new Map();
+    const dialogsDoc = bejson.getDoc('dialogs');
+    if (dialogsDoc && Array.isArray(dialogsDoc.Values)) {
+      for (const row of dialogsDoc.Values) {
+        const slug = String(bejson.get('dialogs', row, 'dlg_slug_code') || '');
+        if (!slug) continue;
+        try {
+          const nodes = JSON.parse(String(bejson.get('dialogs', row, 'dlg_nodes_json') || '[]'));
+          dialogsBySlug.set(slug, nodes);
+        } catch (err) {
+          console.warn('[Standalone Dialog] Failed parsing nodes for', slug, err);
+        }
+      }
+    }
+
+    let combatRules = { hpPerHeart: 4, defaultMaxHp: 120, affinityAdvantageMult: 1.3 };
+    const combatDoc = bejson.getDoc('weapons_combat_registry');
+    if (combatDoc && Array.isArray(combatDoc.Values)) {
+      for (const row of combatDoc.Values) {
+        if (bejson.get('weapons_combat_registry', row, 'wcr_equipment_class_type') === 'COMBAT_RULES') {
+          try {
+            const parsed = JSON.parse(String(bejson.get('weapons_combat_registry', row, 'wcr_rules_config_json') || '{}'));
+            combatRules.hpPerHeart = Number(parsed.hp_per_heart || 4);
+            combatRules.defaultMaxHp = Number(parsed.default_max_hp || 120);
+            combatRules.affinityAdvantageMult = Number(parsed.affinity_advantage_mult || 1.3);
+          } catch (err) {
+            console.warn('[Standalone Combat] Failed parsing COMBAT_RULES:', err);
+          }
+        }
+      }
+    }
+
+    // Runtime State
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const tileUnitPx = 16;
+    const zoomScale = 1.25;
+    let currentLevelSlug = 'shadow_cave';
+    let tilesW = 32, tilesH = 32;
+    let mapWorldWidth = 512, mapWorldHeight = 512;
+    let px = 256, py = 256, playerFacing = 'DOWN';
+    let playerHp = combatRules.defaultMaxHp, playerMaxHp = combatRules.defaultMaxHp;
+    let isDebugMode = false, isGodMode = false;
+    let swordCooldown = 0, slashAnim = null, tickCount = 0;
+    let props = [], enemies = [];
+    let activeDialogNodes = null, activeDialogIdx = 0;
+
+    function openDialogSlug(slug) {
+      const nodes = dialogsBySlug.get(slug);
+      if (!nodes || !nodes.length) return;
+      activeDialogNodes = nodes;
+      activeDialogIdx = 0;
+      renderDialogBox();
+    }
+
+    function renderDialogBox() {
+      const box = document.getElementById('dialog-box');
+      if (!activeDialogNodes || activeDialogIdx >= activeDialogNodes.length) {
+        box.style.display = 'none';
+        activeDialogNodes = null;
+        return;
+      }
+      const node = activeDialogNodes[activeDialogIdx];
+      document.getElementById('dialog-speaker').textContent = node.speaker || 'GANON';
+      document.getElementById('dialog-text').textContent = String(node.text || '');
+      box.style.display = 'block';
+    }
+
+    function switchLevel(slug, spawnX = null, spawnY = null) {
+      const lvl = levelsBySlug.get(slug);
+      if (lvl && (!lvl.isEnabled || lvl.victoryType === 'DIMENSION_DISABLED') && slug !== 'debug_chamber') {
+        playTone(140, 60, 0.14, 'square', 0.3);
+        return;
+      }
+      currentLevelSlug = slug;
+      tilesW = lvl ? lvl.width : (slug === 'overworld_grid' ? 256 : (slug === 'debug_chamber' ? 64 : 32));
+      tilesH = lvl ? lvl.height : (slug === 'overworld_grid' ? 256 : (slug === 'debug_chamber' ? 64 : 32));
+      mapWorldWidth = tilesW * tileUnitPx;
+      mapWorldHeight = tilesH * tileUnitPx;
+
+      if (spawnX !== null && spawnY !== null) { px = spawnX; py = spawnY; }
+      else if (slug === 'overworld_grid') { px = 1792; py = 1808; }
+      else if (slug === 'ganons_tower') { px = 256; py = 408; }
+      else { px = mapWorldWidth / 2; py = mapWorldHeight / 2; }
+
+      if (slug === 'debug_chamber') {
+        props = [
+          { x: px - 90, y: py - 40, type: 'pot', destroyed: false },
+          { x: px + 90, y: py - 40, type: 'bush', destroyed: false }
+        ];
+        enemies = [
+          { type: 'guard', x: px - 100, y: py - 110, hp: 60, maxHp: 60, hurtTime: 0 },
+          { type: 'slime', x: px + 100, y: py - 110, hp: 35, maxHp: 35, hurtTime: 0 }
+        ];
+      } else if (slug === 'shadow_cave') {
+        props = [
+          { x: 144, y: 160, type: 'pot', destroyed: false },
+          { x: 368, y: 160, type: 'pot', destroyed: false },
+          { x: 144, y: 352, type: 'pot', destroyed: false },
+          { x: 368, y: 352, type: 'pot', destroyed: false }
+        ];
+        enemies = [];
+      } else {
+        // Corrupted Hyrule & Ganon's Tower: dark home world with zero hostile opposition
+        props = [];
+        enemies = [];
+      }
+      playTone(523, 659, 0.14, 'triangle', 0.25);
+    }
+
+    const keys = {};
+    let joyVec = { x: 0, y: 0 };
+
+    function doSlash() {
+      if (activeDialogNodes) { activeDialogIdx++; renderDialogBox(); return; }
+      if (swordCooldown > 0) return;
+      playTone(520, 90, 0.12, 'sawtooth', 0.3);
+      slashAnim = { dir: playerFacing, timer: 14, maxTimer: 14 };
+      swordCooldown = 16;
+      const reach = 36;
+      const hx = px + (playerFacing === 'RIGHT' ? reach : (playerFacing === 'LEFT' ? -reach : 0));
+      const hy = py + (playerFacing === 'DOWN' ? reach : (playerFacing === 'UP' ? -reach : 0));
+      props.forEach(p => {
+        if (!p.destroyed && Math.hypot(p.x - hx, p.y - hy) < 24) {
+          p.destroyed = true;
+          playTone(1200, 300, 0.1, 'sawtooth', 0.25);
+        }
+      });
+      enemies.forEach(e => {
+        if (e.hp > 0 && Math.hypot(e.x - hx, e.y - hy) < 32) {
+          e.hp = Math.max(0, e.hp - 18);
+          e.hurtTime = 12;
+          playTone(140, 40, 0.12, 'sawtooth', 0.4);
+        }
+      });
+    }
+
+    function doInteract() {
+      if (activeDialogNodes) {
+        activeDialogIdx++;
+        renderDialogBox();
+        return;
+      }
+      if (currentLevelSlug === 'ganons_tower' && Math.hypot(px - 256, py - 150) < 90) {
+        openDialogSlug('ganon_tower_briefing');
+        return;
+      }
+      playTone(659, 783, 0.12, 'triangle', 0.25);
+    }
+
+    // Input wiring
+    window.addEventListener('keydown', e => {
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+      if (k === 'j' || k === 'z' || k === 'b') doSlash();
+      if (k === 'e' || k === ' ' || k === 'enter') doInteract();
+      if (k === 'escape') {
+        document.getElementById('select-menu-overlay').style.display = 'none';
+        document.getElementById('subscreen-overlay').style.display = 'none';
+      }
+    });
+    window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+    const joyEl = document.getElementById('joystick');
+    const knobEl = document.getElementById('joystick-knob');
+    let joyPtr = null;
+    function updateJoy(cx, cy) {
+      const r = joyEl.getBoundingClientRect();
+      let dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height / 2);
+      const maxR = 40, dist = Math.hypot(dx, dy);
+      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+      knobEl.style.transform = `translate(${dx}px, ${dy}px)`;
+      joyVec = dist < 6 ? { x: 0, y: 0 } : { x: dx / maxR, y: dy / maxR };
+    }
+    joyEl.addEventListener('pointerdown', e => {
+      e.preventDefault(); initAudio(); joyPtr = e.pointerId;
+      joyEl.classList.add('active'); knobEl.classList.add('active');
+      try { joyEl.setPointerCapture(e.pointerId); } catch (err) { console.warn('[Joystick] capture skipped:', err); }
+      updateJoy(e.clientX, e.clientY);
+    });
+    joyEl.addEventListener('pointermove', e => { if (joyPtr === e.pointerId) { e.preventDefault(); updateJoy(e.clientX, e.clientY); } });
+    const resetJoy = e => {
+      if (joyPtr === e.pointerId) {
+        try { joyEl.releasePointerCapture(e.pointerId); } catch (err) { console.warn('[Joystick] release skipped:', err); }
+        joyPtr = null; joyVec = { x: 0, y: 0 };
+        joyEl.classList.remove('active'); knobEl.classList.remove('active');
+        knobEl.style.transform = 'translate(0px, 0px)';
+      }
+    };
+    joyEl.addEventListener('pointerup', resetJoy);
+    joyEl.addEventListener('pointercancel', resetJoy);
+
+    document.getElementById('btn-b').addEventListener('pointerdown', e => { e.preventDefault(); initAudio(); doSlash(); });
+    document.getElementById('btn-a').addEventListener('pointerdown', e => { e.preventDefault(); initAudio(); doInteract(); });
+    document.getElementById('btn-select').addEventListener('pointerdown', e => {
+      e.preventDefault(); initAudio();
+      const o = document.getElementById('select-menu-overlay');
+      o.style.display = o.style.display === 'flex' ? 'none' : 'flex';
+    });
+    document.getElementById('btn-start').addEventListener('pointerdown', e => {
+      e.preventDefault(); initAudio();
+      const o = document.getElementById('subscreen-overlay');
+      const body = document.getElementById('subscreen-body');
+      const gear = [
+        { name: 'Shadow Short Sword', status: 'EQUIPPED' },
+        { name: 'Shadow Tunic', status: 'EQUIPPED' },
+        { name: 'Shadow Shield', status: 'EQUIPPED' },
+        { name: 'Shadow Boomerang', status: 'LOCKED' },
+        { name: 'Dark Bow & Arrows', status: 'LOCKED' }
+      ];
+      body.innerHTML = gear.map(g => `<div style="background:#09090b;border:1px solid #27272a;border-radius:6px;padding:7px 10px;display:flex;justify-content:space-between;font-size:11px;"><span>${g.name}</span><span style="color:${g.status === 'EQUIPPED' ? '#34d399' : '#71717a'};">${g.status}</span></div>`).join('');
+      o.style.display = o.style.display === 'flex' ? 'none' : 'flex';
+    });
+    document.getElementById('btn-close-select').addEventListener('click', () => { document.getElementById('select-menu-overlay').style.display = 'none'; });
+    document.getElementById('btn-resume-game').addEventListener('click', () => { document.getElementById('select-menu-overlay').style.display = 'none'; });
+    document.getElementById('btn-close-subscreen').addEventListener('click', () => { document.getElementById('subscreen-overlay').style.display = 'none'; });
+    document.getElementById('btn-close-subscreen-bottom').addEventListener('click', () => { document.getElementById('subscreen-overlay').style.display = 'none'; });
+    document.getElementById('btn-toggle-debug').addEventListener('click', () => {
+      isDebugMode = !isDebugMode;
+      document.getElementById('btn-toggle-debug').textContent = isDebugMode ? 'DEBUG: ON' : 'DEBUG: OFF';
+      document.getElementById('debug-warp-panel').style.display = isDebugMode ? 'grid' : 'none';
+      document.getElementById('debug-mode-badge').style.display = isDebugMode ? 'block' : 'none';
+    });
+    document.getElementById('btn-toggle-god').addEventListener('click', () => {
+      isGodMode = !isGodMode;
+      document.getElementById('btn-toggle-god').textContent = isGodMode ? 'GOD: ON' : 'GOD: OFF';
+    });
+    document.getElementById('btn-debug-heal').addEventListener('click', () => { playerHp = playerMaxHp; });
+    document.getElementById('btn-warp-cave').addEventListener('click', () => { if (isDebugMode) switchLevel('shadow_cave', 256, 256); });
+    document.getElementById('btn-warp-overworld').addEventListener('click', () => { if (isDebugMode) switchLevel('overworld_grid', 1792, 1808); });
+    document.getElementById('btn-warp-tower').addEventListener('click', () => { if (isDebugMode) switchLevel('ganons_tower', 256, 408); });
+    document.getElementById('btn-warp-debug').addEventListener('click', () => { if (isDebugMode) switchLevel('debug_chamber'); });
+    document.getElementById('btn-start-game').addEventListener('click', () => {
+      initAudio();
+      document.getElementById('intro-screen').style.display = 'none';
+      switchLevel('shadow_cave', 256, 256);
+      openDialogSlug('prologue_breach_summons');
+    });
+
+    function update() {
+      tickCount++;
+      if (swordCooldown > 0) swordCooldown--;
+      if (slashAnim && slashAnim.timer > 0) slashAnim.timer--;
+      if (activeDialogNodes) return;
+
+      const speed = keys['shift'] ? 3.2 : 2.2;
+      let dx = 0, dy = 0;
+      if (keys['w'] || keys['arrowup']) { dy -= speed; playerFacing = 'UP'; }
+      if (keys['s'] || keys['arrowdown']) { dy += speed; playerFacing = 'DOWN'; }
+      if (keys['a'] || keys['arrowleft']) { dx -= speed; playerFacing = 'LEFT'; }
+      if (keys['d'] || keys['arrowright']) { dx += speed; playerFacing = 'RIGHT'; }
+      if (Math.hypot(joyVec.x, joyVec.y) > 0.1) {
+        dx = joyVec.x * speed; dy = joyVec.y * speed;
+        playerFacing = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'RIGHT' : 'LEFT') : (dy > 0 ? 'DOWN' : 'UP');
+      }
+      px = Math.max(24, Math.min(mapWorldWidth - 24, px + dx));
+      py = Math.max(24, Math.min(mapWorldHeight - 24, py + dy));
+
+      // Threshold transitions (Home World <-> Shadow Cave <-> Ganon's Tower)
+      if (currentLevelSlug === 'shadow_cave' && py >= 468 && Math.abs(px - 256) < 28) {
+        switchLevel('overworld_grid', 1792, 1808);
+      } else if (currentLevelSlug === 'ganons_tower' && py >= 468 && Math.abs(px - 256) < 32) {
+        switchLevel('overworld_grid', 256, 3912);
+      } else if (currentLevelSlug === 'overworld_grid' && Math.abs(px - 1792) < 24 && Math.abs(py - 1784) < 16) {
+        switchLevel('shadow_cave', 256, 432);
+      } else if (currentLevelSlug === 'overworld_grid' && Math.abs(px - 256) < 28 && Math.abs(py - 3792) < 18) {
+        switchLevel('ganons_tower', 256, 408);
+      }
+    }
+
+    function render() {
+      ctx.fillStyle = '#050204';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      const vw = canvas.width / zoomScale, vh = canvas.height / zoomScale;
+      const camX = Math.max(0, Math.min(Math.max(0, mapWorldWidth - vw), px - vw / 2));
+      const camY = Math.max(0, Math.min(Math.max(0, mapWorldHeight - vh), py - vh / 2));
+
+      ctx.save();
+      ctx.scale(zoomScale, zoomScale);
+      ctx.translate(-camX, -camY);
+
+      const minC = Math.max(0, Math.floor(camX / tileUnitPx) - 1);
+      const maxC = Math.min(tilesW - 1, Math.ceil((camX + vw) / tileUnitPx) + 1);
+      const minR = Math.max(0, Math.floor(camY / tileUnitPx) - 1);
+      const maxR = Math.min(tilesH - 1, Math.ceil((camY + vh) / tileUnitPx) + 1);
+
+      for (let r = minR; r <= maxR; r++) {
+        for (let c = minC; c <= maxC; c++) {
+          const tx = c * tileUnitPx, ty = r * tileUnitPx;
+          const isBound = r === 0 || r === tilesH - 1 || c === 0 || c === tilesW - 1;
+          const isExit = (currentLevelSlug === 'shadow_cave' || currentLevelSlug === 'ganons_tower') && r === tilesH - 1 && c >= 15 && c <= 17;
+          if (isBound && !isExit) {
+            ctx.fillStyle = '#180c12'; ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#2b121b'; ctx.fillRect(tx + 2, ty + 2, tileUnitPx - 4, 12);
+          } else if (currentLevelSlug === 'ganons_tower') {
+            const carpet = c >= 14 && c <= 17 && r >= 6;
+            ctx.fillStyle = carpet ? '#7f1d1d' : ((r + c) % 2 === 0 ? '#1a1522' : '#14101b');
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          } else if (currentLevelSlug === 'shadow_cave') {
+            const path = c >= 15 && c <= 17 && r >= 14;
+            ctx.fillStyle = path ? '#7f1d1d' : ((r + c) % 2 === 0 ? '#26262a' : '#1e1e22');
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          } else {
+            ctx.fillStyle = (r + c) % 2 === 0 ? '#181421' : '#13101a';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          }
+        }
+      }
+
+      if (currentLevelSlug === 'ganons_tower') {
+        ctx.fillStyle = '#180c12'; ctx.fillRect(208, 88, 96, 44);
+        ctx.strokeStyle = '#DE2626'; ctx.lineWidth = 2; ctx.strokeRect(208, 88, 96, 44);
+        ctx.fillStyle = '#DE2626'; ctx.font = 'bold 8px monospace'; ctx.fillText("GANON'S TOWER", 222, 108);
+        [136, 192, 320, 376].forEach(pedX => {
+          ctx.fillStyle = '#18181b'; ctx.fillRect(pedX - 10, 232, 20, 18);
+          ctx.strokeStyle = '#52525b'; ctx.strokeRect(pedX - 10, 232, 20, 18);
+        });
+        ctx.fillStyle = '#991b1b'; ctx.fillRect(236, 130, 40, 28);
+        ctx.fillStyle = '#1e1b4b'; ctx.beginPath(); ctx.arc(256, 126, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ef4444'; ctx.fillRect(249, 123, 4, 3); ctx.fillRect(259, 123, 4, 3);
+      }
+
+      props.forEach(p => {
+        if (p.destroyed) return;
+        ctx.fillStyle = p.type === 'pot' ? '#b45309' : '#14532d';
+        ctx.fillRect(p.x - 8, p.y - 8, 16, 16);
+      });
+
+      enemies.forEach(e => {
+        if (e.hp <= 0) return;
+        ctx.fillStyle = e.hurtTime > 0 ? '#FFFFFF' : (e.type === 'guard' ? '#2563eb' : '#16a34a');
+        ctx.fillRect(e.x - 10, e.y - 10, 20, 20);
+        if (e.hurtTime > 0) e.hurtTime--;
+      });
+
+      // Shadow Link
+      ctx.fillStyle = '#1e1e2d'; ctx.fillRect(px - 9, py - 10, 18, 20);
+      ctx.fillStyle = '#DE2626'; ctx.fillRect(px - 9, py + 1, 18, 3);
+      ctx.fillStyle = '#12121a'; ctx.fillRect(px - 7, py - 14, 14, 8);
+      ctx.fillStyle = '#f87171';
+      if (playerFacing === 'DOWN') { ctx.fillRect(px - 5, py - 7, 3, 3); ctx.fillRect(px + 2, py - 7, 3, 3); }
+      else if (playerFacing === 'LEFT') ctx.fillRect(px - 6, py - 7, 3, 3);
+      else if (playerFacing === 'RIGHT') ctx.fillRect(px + 3, py - 7, 3, 3);
+
+      if (slashAnim && slashAnim.timer > 0) {
+        const ang = playerFacing === 'UP' ? -Math.PI / 2 : (playerFacing === 'LEFT' ? Math.PI : (playerFacing === 'RIGHT' ? 0 : Math.PI / 2));
+        ctx.strokeStyle = '#DE2626'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(ang) * 34, py + Math.sin(ang) * 34); ctx.stroke();
+      }
+      ctx.restore();
+
+      // Top & Bottom HUD
+      ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, canvas.width, 34);
+      ctx.fillStyle = '#DE2626'; ctx.font = 'bold 10px monospace';
+      const hearts = (playerHp / combatRules.hpPerHeart).toFixed(1);
+      ctx.fillText(`LIFE: ${hearts} HEARTS (${playerHp}/${playerMaxHp})`, 12, 20);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(`TABLES: ${EMBEDDED_BEJSON_BUNDLE.Total_Datasets || 0}`, canvas.width - 110, 20);
+
+      ctx.fillStyle = '#09090b'; ctx.fillRect(0, canvas.height - 22, canvas.width, 22);
+      ctx.fillStyle = '#DE2626'; ctx.font = '10px monospace';
+      ctx.fillText(`${currentLevelSlug.toUpperCase()} | XY:(${Math.round(px)},${Math.round(py)})`, 12, canvas.height - 7);
+    }
+
+    function loop() { update(); render(); requestAnimationFrame(loop); }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

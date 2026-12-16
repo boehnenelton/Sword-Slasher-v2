@@ -13,16 +13,21 @@
 
 import { bejsonCore } from '../../src/lib/lib_js/lib_bejson_Gaming_core_adapter.js';
 import { bejsonGaming } from '../../src/lib/lib_js/lib_bejson_Gaming_engine.js';
+import { combatEngine } from '../../src/lib/lib_js/lib_bejson_Gaming_combat_engine.js';
+import { worldState } from '../../src/lib/lib_js/lib_bejson_Gaming_world_state.js';
+import { dialogEngine } from '../../src/lib/lib_js/lib_bejson_Gaming_dialog_engine.js';
 import { shadowEngine } from '../../src/lib/lib_js/lib_bejson_Gaming_shadow_engine.js';
 import { BEJSONGamingScreenEffects } from '../../src/lib/lib_js/lib_bejson_Gaming_screen_effects.js';
 import { physicsEngine } from '../../src/lib/lib_js/lib_bejson_Gaming_physics_engine.js';
 import { projectilePhysics } from '../../src/lib/lib_js/lib_bejson_Gaming_projectile_physics.js';
 import { ancillaEngine, itemRegistry, inventoryState } from '../../src/lib/lib_js/lib_bejson_Gaming_ancilla_item_engine.js';
 import { spatialWorldEngine, SpatialCoordinateMath, SPATIAL_CONSTANTS } from '../../src/lib/lib_js/lib_bejson_Gaming_spatial_world_engine.js';
+import { CutsceneDirectorVM } from '../../src/lib/lib_js/lib_bejson_Gaming_cutscene_vm.js';
 
 console.log("initializing...");
 
 const screenEffects = new BEJSONGamingScreenEffects();
+const cutsceneVM = new CutsceneDirectorVM(); // BEJSON 105a cutscene director + ON_MAP_LOAD/TOUCH/INTERACT triggers (React parity)
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 
@@ -33,6 +38,17 @@ const tileUnitPx = 16;
 let mapWorldWidth = tilesW * tileUnitPx;   // 1024px
 let mapWorldHeight = tilesH * tileUnitPx; // 1024px
 const zoomScale = 1.25;
+
+let assetLoadErrors = [];
+
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 // Web Audio Retro Synthesizer Engine
 let audioCtx = null;
@@ -72,7 +88,13 @@ const sfx = {
   rupee: () => playSfxTone(880, 1320, 0.14, 'triangle', 0.4),
   heart: () => playSfxTone(659.25, 783.99, 0.14, 'triangle', 0.4),
   boomerang: () => playSfxTone(350, 300, 0.16, 'triangle', 0.3),
-  chime: () => playSfxTone(523.25, 659.25, 0.15, 'triangle', 0.35)
+  chime: () => playSfxTone(523.25, 659.25, 0.15, 'triangle', 0.35),
+  // Cutscene-director SFX names referenced by BEJSON cutscene opcodes (PLAY_SFX)
+  dark_aura: () => { playSfxTone(55, 90, 0.9, 'sawtooth', 0.35); playSfxTone(110, 70, 0.7, 'triangle', 0.25); },
+  ganon_call: () => { playSfxTone(70, 45, 1.1, 'sawtooth', 0.4); playSfxTone(140, 60, 0.9, 'square', 0.18); },
+  heartbeat: () => { playSfxTone(60, 40, 0.14, 'sine', 0.5); setTimeout(() => playSfxTone(55, 38, 0.16, 'sine', 0.45), 170); },
+  torch_ignite: () => playSfxTone(300, 900, 0.25, 'sawtooth', 0.22),
+  illusion_shatter: () => { playSfxTone(1800, 200, 0.4, 'sawtooth', 0.35); playSfxTone(900, 120, 0.5, 'square', 0.2); }
 };
 
 let currentAmbientDroneHz = 0;
@@ -285,12 +307,22 @@ itemRegistry.registerItem({
         renderCtx.save();
         renderCtx.translate(slot.x, slot.y);
         renderCtx.rotate(slot.angle);
-        renderCtx.strokeStyle = '#38bdf8';
-        renderCtx.lineWidth = 2;
-        renderCtx.beginPath();
-        renderCtx.moveTo(-8, 0);
-        renderCtx.lineTo(8, 0);
-        renderCtx.stroke();
+        const arrowImg = bejsonGaming.getSvgSpriteImage('shadow_arrow_flight_32x32');
+        if (arrowImg) {
+          const meta = bejsonGaming.getSpriteMeta('shadow_arrow_flight_32x32');
+          const fw = meta ? meta.frameWidth : 32;
+          const fh = meta ? meta.frameHeight : 32;
+          const frames = Math.max(1, Math.floor((arrowImg.naturalWidth || fw) / fw));
+          const fIdx = Math.floor(tickCount / 4) % frames;
+          renderCtx.drawImage(arrowImg, fIdx * fw, 0, fw, fh, -12, -12, 24, 24);
+        } else {
+          renderCtx.strokeStyle = '#38bdf8';
+          renderCtx.lineWidth = 2;
+          renderCtx.beginPath();
+          renderCtx.moveTo(-8, 0);
+          renderCtx.lineTo(8, 0);
+          renderCtx.stroke();
+        }
         renderCtx.restore();
       }
     });
@@ -388,33 +420,33 @@ let currentLevelSlug = realWorldLevelSlug;
 
 function setDebugRoom(rawSlug, customSpawnX = null, customSpawnY = null) {
   ancillaEngine.clearAll();
-  // Normalize legacy button aliases to canonical blank-canvas + Shadow Cave architecture
+  // Normalize legacy button aliases to canonical Shadow Cave / Overworld / Ganon's Tower architecture
   let slug = rawSlug;
-  if (rawSlug === 'ganon_sanctuary') slug = 'shadow_cave';
+  if (rawSlug === 'ganon_sanctuary') slug = 'ganons_tower';
   else if (rawSlug === 'forgotten_cavern' || rawSlug === 'castle_courtyard') slug = 'overworld_grid';
+
+  // Enforce BEJSON disabled-dimension gating (4 new dimension worlds remain locked until enabled)
+  if (bejsonGaming.getDocument('levels') && !bejsonGaming.isLevelEnabled(slug) && slug !== 'debug_chamber') {
+    console.warn(`[SPATIAL ENGINE] Blocked entry into disabled dimension '${slug}'.`);
+    sfx.hit();
+    return;
+  }
 
   currentLevelSlug = slug;
   if (slug !== 'debug_chamber') {
     realWorldLevelSlug = slug;
   }
 
-  const lvlDoc = bejsonGaming && typeof bejsonGaming.getDocument === 'function' ? bejsonGaming.getDocument('levels') : null;
-  let dataTilesW = null, dataTilesH = null;
-  if (lvlDoc && Array.isArray(lvlDoc.Fields) && Array.isArray(lvlDoc.Values)) {
-    const slugIdx = lvlDoc.Fields.findIndex(f => f.name === 'lvl_slug_code');
-    const wIdx = lvlDoc.Fields.findIndex(f => f.name === 'lvl_width_tiles_count');
-    const hIdx = lvlDoc.Fields.findIndex(f => f.name === 'lvl_height_tiles_count');
-    const match = slugIdx >= 0 ? lvlDoc.Values.find(r => r[slugIdx] === slug) : null;
-    if (match && wIdx >= 0 && hIdx >= 0) {
-      dataTilesW = Number(match[wIdx]) || null;
-      dataTilesH = Number(match[hIdx]) || null;
-    }
-  }
+  // O(1) Field Map Cache lookup via bejsonGaming.getLevels()
+  const matchedLevel = bejsonGaming.getLevels().find(l => l.slug === slug);
+  const dataTilesW = matchedLevel ? matchedLevel.width : null;
+  const dataTilesH = matchedLevel ? matchedLevel.height : null;
+
   if (slug === 'overworld_grid') {
     tilesW = dataTilesW || 256;
     tilesH = dataTilesH || 256;
     spatialWorldEngine.activeDomain = 'OVERWORLD';
-  } else if (slug === 'shadow_cave') {
+  } else if (slug === 'shadow_cave' || slug === 'ganons_tower') {
     tilesW = dataTilesW || 32;
     tilesH = dataTilesH || 32;
     spatialWorldEngine.activeDomain = 'UNDERWORLD';
@@ -430,10 +462,13 @@ function setDebugRoom(rawSlug, customSpawnX = null, customSpawnY = null) {
     px = customSpawnX;
     py = customSpawnY;
   } else if (slug === 'overworld_grid') {
-    px = SPATIAL_CONSTANTS.HOME_THRESHOLD_WORLD_X; // 1792 (Sector 0x1B Col 3, Row 3)
-    py = SPATIAL_CONSTANTS.HOME_THRESHOLD_WORLD_Y; // 1808
+    px = SPATIAL_CONSTANTS.HOME_THRESHOLD_WORLD_X;
+    py = SPATIAL_CONSTANTS.HOME_THRESHOLD_WORLD_Y;
+  } else if (slug === 'ganons_tower') {
+    px = 256;
+    py = 408;
   } else if (slug === 'shadow_cave') {
-    px = 256; // Center of Supertile 0x00
+    px = 256;
     py = 256;
   } else {
     px = mapWorldWidth / 2;
@@ -449,46 +484,28 @@ function setDebugRoom(rawSlug, customSpawnX = null, customSpawnY = null) {
       { id: 'p3', x: px + 160, y: py - 60, type: 'pot', destroyed: false },
       { id: 'p4', x: px + 200, y: py - 60, type: 'bush', destroyed: false }
     ];
-    const objDoc = bejsonGaming && typeof bejsonGaming.getDocument === 'function' ? bejsonGaming.getDocument('objects') : null;
-    if (objDoc && Array.isArray(objDoc.Fields) && Array.isArray(objDoc.Values)) {
-      const slugI = objDoc.Fields.findIndex(f => f.name === 'obj_slug_code');
-      const nameI = objDoc.Fields.findIndex(f => f.name === 'obj_display_name');
-      const xI = objDoc.Fields.findIndex(f => f.name === 'obj_tile_coord_x_index');
-      const yI = objDoc.Fields.findIndex(f => f.name === 'obj_tile_coord_y_index');
-      for (const row of objDoc.Values) {
-        const oSlug = row[slugI];
-        if (oSlug === 'ped_crossbow' || String(oSlug).startsWith('chest_tunic_')) {
-          props.push({
-            id: oSlug,
-            x: (Number(row[xI]) || 32) * tileUnitPx,
-            y: (Number(row[yI]) || 24) * tileUnitPx,
-            type: oSlug === 'ped_crossbow' ? 'pedestal' : 'chest',
-            destroyed: false,
-            itemId: oSlug === 'ped_crossbow' ? 'shadow_crossbow' : oSlug,
-            title: row[nameI] || oSlug
-          });
-        }
+    // O(1) Field Map Cache read via bejsonGaming.getLevelWorldObjects()
+    const levelObjs = bejsonGaming.getLevelWorldObjects('debug_chamber');
+    for (const obj of levelObjs) {
+      if (obj.slug === 'ped_crossbow' || String(obj.slug).startsWith('chest_tunic_')) {
+        props.push({
+          id: obj.slug,
+          x: (obj.tileX || 32) * tileUnitPx,
+          y: (obj.tileY || 24) * tileUnitPx,
+          type: obj.slug === 'ped_crossbow' ? 'pedestal' : 'chest',
+          destroyed: false,
+          itemId: obj.slug === 'ped_crossbow' ? 'shadow_crossbow' : obj.slug,
+          title: obj.name || obj.slug
+        });
       }
     }
-    const statDoc = bejsonGaming && typeof bejsonGaming.getDocument === 'function' ? bejsonGaming.getDocument('actor_stats') : null;
-    const readStat = (slugMatch, fallbackHp, fallbackAtk) => {
-      if (statDoc && Array.isArray(statDoc.Fields) && Array.isArray(statDoc.Values)) {
-        const sIdx = statDoc.Fields.findIndex(f => f.name.includes('slug'));
-        const hpIdx = statDoc.Fields.findIndex(f => f.name.includes('max_hp') || f.name.includes('health'));
-        const atkIdx = statDoc.Fields.findIndex(f => f.name.includes('attack'));
-        const row = sIdx >= 0 ? statDoc.Values.find(r => String(r[sIdx]).toLowerCase().includes(slugMatch)) : null;
-        if (row) return { hp: (hpIdx >= 0 ? Number(row[hpIdx]) : null) || fallbackHp, atk: (atkIdx >= 0 ? Number(row[atkIdx]) : null) || fallbackAtk };
-      }
-      return { hp: fallbackHp, atk: fallbackAtk };
-    };
-    const gStat = readStat('guard', 60, 15);
-    const sStat = readStat('slime', 35, 10);
+    const gStat = combatEngine.getActorStats('guard') || { maxHp: 60, baseAttack: 15 };
+    const sStat = combatEngine.getActorStats('slime') || { maxHp: 35, baseAttack: 10 };
     enemies = [
-      { id: 'e1', name: 'Guard Knight', type: 'guard', x: px - 120, y: py - 120, hp: gStat.hp, maxHp: gStat.hp, attack: gStat.atk, hurtTime: 0, knockback: { vx: 0, vy: 0 } },
-      { id: 'e2', name: 'Green Slime', type: 'slime', x: px + 120, y: py - 120, hp: sStat.hp, maxHp: sStat.hp, attack: sStat.atk, hurtTime: 0, knockback: { vx: 0, vy: 0 } }
+      { id: 'e1', name: 'Guard Knight', type: 'guard', x: px - 120, y: py - 120, hp: gStat.maxHp, maxHp: gStat.maxHp, attack: gStat.baseAttack, hurtTime: 0, knockback: { vx: 0, vy: 0 } },
+      { id: 'e2', name: 'Green Slime', type: 'slime', x: px + 120, y: py - 120, hp: sStat.maxHp, maxHp: sStat.maxHp, attack: sStat.baseAttack, hurtTime: 0, knockback: { vx: 0, vy: 0 } }
     ];
   } else if (slug === 'shadow_cave') {
-    // Shadow Cave (Home Base) 4-Quadrant Supply Pots; 0 enemy spawns inside Home Base
     props = [
       { id: 'sc_pot_nw', x: 144, y: 160, type: 'pot', destroyed: false },
       { id: 'sc_pot_ne', x: 368, y: 160, type: 'pot', destroyed: false },
@@ -496,8 +513,12 @@ function setDebugRoom(rawSlug, customSpawnX = null, customSpawnY = null) {
       { id: 'sc_pot_se', x: 368, y: 352, type: 'pot', destroyed: false }
     ];
     enemies = [];
+  } else if (slug === 'ganons_tower') {
+    // Ganon's Tower — Chamber of Rifts & Throne Room (Home World Hub, 0 hostile enemies)
+    props = [];
+    enemies = [];
   } else {
-    // Empty 8x8 Overworld Grid — Blank spatial canvas with 0 pre-populated locations or enemy clutter
+    // Corrupted Hyrule Home World — Dark & ominous domain with zero opposition
     props = [];
     enemies = [];
   }
@@ -512,12 +533,13 @@ function setDebugRoom(rawSlug, customSpawnX = null, customSpawnY = null) {
     }
   });
   const activeBtnId = slug === 'debug_chamber' ? 'btn-room-debug'
-    : (slug === 'shadow_cave' ? 'btn-room-sanctuary' : 'btn-room-cavern');
+    : (slug === 'shadow_cave' ? 'btn-room-sanctuary' : (slug === 'ganons_tower' ? 'btn-room-courtyard' : 'btn-room-cavern'));
   const activeBtn = document.getElementById(activeBtnId);
   if (activeBtn) {
     activeBtn.style.background = '#DE2626';
     activeBtn.style.borderColor = '#f87171';
   }
+  cutsceneVM.notifyLevelChanged(slug);
   console.log(`[SPATIAL ENGINE] Switched to level: ${slug} (${tilesW}x${tilesH} tiles, ${mapWorldWidth}x${mapWorldHeight}px)`);
 }
 
@@ -572,7 +594,9 @@ function initGamepadDeck() {
     knobEl.classList.add('active');
     try {
       joyEl.setPointerCapture(e.pointerId);
-    } catch (err) {}
+    } catch (err) {
+      console.warn('[Gamepad JS] setPointerCapture skipped:', err);
+    }
     updateJoystickFromCoords(e.clientX, e.clientY);
   });
 
@@ -590,7 +614,9 @@ function initGamepadDeck() {
       e.stopPropagation();
       try {
         joyEl.releasePointerCapture(e.pointerId);
-      } catch (err) {}
+      } catch (err) {
+        console.warn('[Gamepad JS] releasePointerCapture skipped on pointerup:', err);
+      }
       resetJoystick();
     }
   });
@@ -599,7 +625,9 @@ function initGamepadDeck() {
     if (activePointerId === e.pointerId) {
       try {
         joyEl.releasePointerCapture(e.pointerId);
-      } catch (err) {}
+      } catch (err) {
+        console.warn('[Gamepad JS] releasePointerCapture skipped on pointercancel:', err);
+      }
       resetJoystick();
     }
   });
@@ -733,9 +761,9 @@ function renderSubScreenOverlay() {
       const selected = item.id === activeYItem;
       const border = selected ? '#DE2626' : '#27272a';
       const bg = selected ? '#18181b' : '#09090b';
-      return `<button data-yitem="${item.id}" style="text-align:left;background:${bg};border:2px solid ${border};border-radius:6px;padding:8px 10px;color:#ffffff;cursor:pointer;font-family:monospace;">
-        <div style="font-size:12px;font-weight:bold;">${item.icon} ${item.name} ${selected ? '[EQUIPPED]' : ''}</div>
-        <div style="font-size:10px;color:#a1a1aa;margin-top:2px;">${item.description}</div>
+      return `<button data-yitem="${escapeHtml(item.id)}" style="text-align:left;background:${bg};border:2px solid ${border};border-radius:6px;padding:8px 10px;color:#ffffff;cursor:pointer;font-family:monospace;">
+        <div style="font-size:12px;font-weight:bold;">${escapeHtml(item.icon)} ${escapeHtml(item.name)} ${selected ? '[EQUIPPED]' : ''}</div>
+        <div style="font-size:10px;color:#a1a1aa;margin-top:2px;">${escapeHtml(item.description)}</div>
       </button>`;
     }).join('');
     bodyEl.querySelectorAll('button[data-yitem]').forEach(btn => {
@@ -750,15 +778,19 @@ function renderSubScreenOverlay() {
       });
     });
   } else {
+    const swordSpec = combatEngine.getSwordSpec(shadowEngine.equippedSwordSlug);
+    const tunicSpec = combatEngine.getTunicSpec(shadowEngine.equippedTunicSlug);
+    const shieldSpec = combatEngine.getShieldSpec(shadowEngine.equippedShieldSlug);
     const gear = [
-      { icon: '🗡️', name: 'Shadow Blade', status: 'EQUIPPED' },
-      { icon: '🛡️', name: 'Obsidian Shield', status: 'EQUIPPED' },
-      { icon: '🧤', name: 'Power Glove', status: 'IN DEBUG CHEST' },
-      { icon: '👢', name: 'Pegasus Boots', status: 'IN DEBUG CHEST' }
+      { icon: '🗡️', name: swordSpec?.displayName || 'Shadow Short Sword', status: 'EQUIPPED' },
+      { icon: '🧥', name: tunicSpec?.displayName || 'Shadow Tunic', status: 'EQUIPPED' },
+      { icon: '🛡️', name: shieldSpec?.displayName || 'Shadow Shield', status: 'EQUIPPED' },
+      { icon: '🧤', name: 'Power Glove', status: 'LOCKED' },
+      { icon: '👢', name: 'Pegasus Boots', status: 'LOCKED' }
     ];
     bodyEl.innerHTML = gear.map(g =>
       `<div style="background:#09090b;border:1px solid #27272a;border-radius:6px;padding:8px 10px;display:flex;justify-content:space-between;font-size:11px;">
-        <span>${g.icon} ${g.name}</span><span style="color:#a1a1aa;">${g.status}</span>
+        <span>${escapeHtml(g.icon)} ${escapeHtml(g.name)}</span><span style="color:${g.status === 'EQUIPPED' ? '#34d399' : '#71717a'};">${escapeHtml(g.status)}</span>
       </div>`
     ).join('');
   }
@@ -777,51 +809,8 @@ function toggleSubScreenOverlay(forceClose = false) {
   }
 }
 
-let overworldSector38Cache = null;
-
 function getOverworldSector38Tile(col, row) {
-  if (col < 0 || col >= 32 || row < 224 || row >= 256) return null;
-  if (!overworldSector38Cache) {
-    const ground = Array.from({ length: 32 }, () => Array(32).fill(10));
-    const decor = Array.from({ length: 32 }, () => Array(32).fill(0));
-    const collision = Array.from({ length: 32 }, () => Array(32).fill(0));
-    const quads = [
-      { key: 'overworld_chunk_0_2', ox: 0, oy: 0 },
-      { key: 'overworld_chunk_1_2', ox: 16, oy: 0 },
-      { key: 'overworld_chunk_0_3', ox: 0, oy: 16 },
-      { key: 'overworld_chunk_1_3', ox: 16, oy: 16 }
-    ];
-    for (const q of quads) {
-      const doc = bejsonGaming.getDocument(q.key);
-      if (!doc || !doc.Values || !doc.Values.length) continue;
-      const row0 = doc.Values[0];
-      const fIdx = (name, fb) => {
-        const i = (doc.Fields || []).findIndex(f => f.name === name);
-        return i >= 0 ? i : fb;
-      };
-      try {
-        const gMat = JSON.parse(String(row0[fIdx('chk_ground_layer_matrix_json', 9)]));
-        const dMat = JSON.parse(String(row0[fIdx('chk_decor_layer_matrix_json', 10)]));
-        const cMat = JSON.parse(String(row0[fIdx('chk_collision_bitmask_matrix_json', 12)]));
-        for (let ly = 0; ly < 16; ly++) {
-          for (let lx = 0; lx < 16; lx++) {
-            ground[q.oy + ly][q.ox + lx] = gMat?.[ly]?.[lx] ?? 10;
-            decor[q.oy + ly][q.ox + lx] = dMat?.[ly]?.[lx] ?? 0;
-            collision[q.oy + ly][q.ox + lx] = cMat?.[ly]?.[lx] ?? 0;
-          }
-        }
-      } catch (err) {
-        console.warn('[Vanilla Overworld 0x38] Failed parsing chunk', q.key, err);
-      }
-    }
-    overworldSector38Cache = { ground, decor, collision };
-  }
-  const lr = row - 224;
-  return {
-    ground: overworldSector38Cache.ground[lr][col],
-    decor: overworldSector38Cache.decor[lr][col],
-    solid: overworldSector38Cache.collision[lr][col] === 1
-  };
+  return bejsonGaming.getOverworldSector38Tile(col, row);
 }
 
 let spatialMapViewMode = 'UNDERWORLD';
@@ -1014,9 +1003,9 @@ window.addEventListener('keydown', (e) => {
   if (k === '1') {
     if (isDebugMode) setDebugRoom('debug_chamber');
   }
-  if (k === '2') setDebugRoom('ganon_sanctuary');
-  if (k === '3') setDebugRoom('forgotten_cavern');
-  if (k === '4') setDebugRoom('castle_courtyard');
+  if (k === '2') setDebugRoom('shadow_cave');
+  if (k === '3') setDebugRoom('overworld_grid');
+  if (k === '4') setDebugRoom('ganons_tower');
   if (k === 'escape') {
     const o = document.getElementById('select-menu-overlay');
     if (o) o.style.display = 'none';
@@ -1049,7 +1038,7 @@ window.addEventListener('keydown', (e) => {
     document.getElementById('btn-y')?.classList.add('active');
     executeYItem();
   }
-  if (k === 'e' || k === 'a' || e.key === ' ') {
+  if (k === 'e' || e.key === ' ') {
     document.getElementById('btn-a')?.classList.add('active');
     executeInteract();
   }
@@ -1070,7 +1059,7 @@ window.addEventListener('keyup', (e) => {
   }
   if (k === 'j' || k === 'z' || k === 'b') document.getElementById('btn-b')?.classList.remove('active');
   if (k === 'y' || k === 'i') document.getElementById('btn-y')?.classList.remove('active');
-  if (k === 'e' || k === 'a' || e.key === ' ') document.getElementById('btn-a')?.classList.remove('active');
+  if (k === 'e' || e.key === ' ') document.getElementById('btn-a')?.classList.remove('active');
   if (k === 'x' || k === 'k') document.getElementById('btn-x')?.classList.remove('active');
 });
 
@@ -1078,9 +1067,9 @@ function initControlsAndDeck() {
   document.getElementById('btn-room-debug')?.addEventListener('click', () => {
     if (isDebugMode) setDebugRoom('debug_chamber');
   });
-  document.getElementById('btn-room-sanctuary')?.addEventListener('click', () => setDebugRoom('ganon_sanctuary'));
-  document.getElementById('btn-room-cavern')?.addEventListener('click', () => setDebugRoom('forgotten_cavern'));
-  document.getElementById('btn-room-courtyard')?.addEventListener('click', () => setDebugRoom('castle_courtyard'));
+  document.getElementById('btn-room-sanctuary')?.addEventListener('click', () => setDebugRoom('shadow_cave'));
+  document.getElementById('btn-room-cavern')?.addEventListener('click', () => setDebugRoom('overworld_grid'));
+  document.getElementById('btn-room-courtyard')?.addEventListener('click', () => setDebugRoom('ganons_tower'));
   document.getElementById('btn-toggle-debug')?.addEventListener('click', handleToggleDebug);
   document.getElementById('btn-close-select-menu')?.addEventListener('click', () => {
     const o = document.getElementById('select-menu-overlay');
@@ -1124,24 +1113,24 @@ function initControlsAndDeck() {
     sfx.chime();
   });
   document.getElementById('btn-warp-debug')?.addEventListener('click', () => {
-    if (!isDebugMode) handleToggleDebug();
-    else setDebugRoom('debug_chamber');
+    if (!isDebugMode) { setDebugMsg('ENABLE DEBUG MODE TO WARP'); return; }
+    setDebugRoom('debug_chamber');
     setDebugMsg('WARPED -> DEBUG CHAMBER');
   });
   document.getElementById('btn-warp-cave')?.addEventListener('click', () => {
-    if (isDebugMode) handleToggleDebug();
+    if (!isDebugMode) { setDebugMsg('ENABLE DEBUG MODE TO WARP'); return; }
     setDebugRoom('shadow_cave', 256, 256);
     setDebugMsg('WARPED -> SHADOW CAVE');
   });
   document.getElementById('btn-warp-overworld')?.addEventListener('click', () => {
-    if (isDebugMode) handleToggleDebug();
+    if (!isDebugMode) { setDebugMsg('ENABLE DEBUG MODE TO WARP'); return; }
     setDebugRoom('overworld_grid', 1792, 1808);
-    setDebugMsg('WARPED -> OVERWORLD 8x8');
+    setDebugMsg('WARPED -> CORRUPTED HYRULE');
   });
   document.getElementById('btn-warp-castle')?.addEventListener('click', () => {
-    if (isDebugMode) handleToggleDebug();
-    setDebugRoom('overworld_grid', 128, 3968);
-    setDebugMsg('WARPED -> CASTLE EXT. (0x38)');
+    if (!isDebugMode) { setDebugMsg('ENABLE DEBUG MODE TO WARP'); return; }
+    setDebugRoom('ganons_tower', 256, 408);
+    setDebugMsg('WARPED -> GANON\'S TOWER');
   });
 
   // Inventory Sub-Screen Listeners
@@ -1168,6 +1157,7 @@ function initControlsAndDeck() {
     renderSpatialMapOverlay();
   });
   document.getElementById('btn-spatial-warp-home')?.addEventListener('click', () => {
+    if (!isDebugMode) return;
     setDebugRoom('shadow_cave', 256, 256);
     toggleSpatialMapOverlay(true);
   });
@@ -1180,8 +1170,11 @@ if (document.readyState === 'loading') {
   initControlsAndDeck();
 }
 
-window.addEventListener('keyup', (e) => {
-  keys[e.key.toLowerCase()] = false;
+window.addEventListener('blur', () => {
+  for (const k of Object.keys(keys)) keys[k] = false;
+  joystickVector = { x: 0, y: 0 };
+  document.getElementById('joystick')?.classList.remove('active');
+  document.getElementById('joystick-knob')?.classList.remove('active');
 });
 
 function spawnDropItem(x, y) {
@@ -1195,7 +1188,26 @@ function spawnDropItem(x, y) {
 }
 
 // Sword Slash Execution (Identical to React Engine)
+const TUNIC_CHEST_MAP = Object.freeze({
+  chest_tunic_t1: 'shadow_tunic',
+  chest_tunic_t2: 'cobalt_mail_tunic',
+  chest_tunic_t3: 'crimson_blood_mail',
+  chest_tunic_t4: 'void_sovereign_mail',
+});
+
+function openChestProp(prop) {
+  const tunicSlug = TUNIC_CHEST_MAP[prop.itemId || prop.id];
+  if (tunicSlug && typeof shadowEngine?.unlockTunic === 'function') {
+    shadowEngine.unlockTunic(tunicSlug, true);
+  }
+  sfx.chime();
+  screenEffects.triggerFlash('#FFFFFF', 0.3, 0.2);
+  return { ...prop, opened: true };
+}
+
 function executeSwordSlash() {
+  if (cutsceneVM.isInputLocked() || dialogEngine.isOpen()) return;
+  if (isGameOver) return;
   if (isSheathed) {
     isSheathed = false;
     bHeldTime = 0;
@@ -1226,11 +1238,9 @@ function executeSwordSlash() {
     if (!prop.destroyed && physicsEngine.checkAABBRaw(hitX - 20, hitY - 20, 40, 40, prop.x - 10, prop.y - 10, 20, 20)) {
       if (prop.type === 'chest') {
         if (!prop.opened) {
-          prop.opened = true;
-          sfx.chime();
-          screenEffects.triggerFlash('#FFFFFF', 0.3, 0.2);
+          return openChestProp(prop);
         }
-        return;
+        return prop;
       }
       if (prop.type === 'pedestal') {
         if (prop.itemId) {
@@ -1272,6 +1282,7 @@ function executeSwordSlash() {
 
 // Whirling Spin Attack Execution (Identical 360° Radial Impulse)
 function executeWhirlingBlade() {
+  if (isGameOver) return;
   sfx.spin();
   screenEffects.triggerShake(12, 0.4);
   screenEffects.triggerFlash('#DE2626', 0.35, 0.2);
@@ -1296,7 +1307,7 @@ function executeWhirlingBlade() {
   });
 
   props = props.map(prop => {
-    if (!prop.destroyed && physicsEngine.checkAABBRaw(px - 32, py - 32, 64, 64, prop.x - 10, prop.y - 10, 20, 20)) {
+    if (!prop.destroyed && prop.type !== 'pedestal' && prop.type !== 'chest' && physicsEngine.checkAABBRaw(px - 32, py - 32, 64, 64, prop.x - 10, prop.y - 10, 20, 20)) {
       if (prop.type === 'pot') sfx.potBreak();
       else sfx.bushCut();
       spawnDropItem(prop.x, prop.y);
@@ -1307,6 +1318,7 @@ function executeWhirlingBlade() {
 }
 
 function executeYItem() {
+  if (cutsceneVM.isInputLocked() || dialogEngine.isOpen()) return;
   if (isGameOver) return;
   isSheathed = false;
 
@@ -1324,7 +1336,7 @@ function executeYItem() {
     },
     onBoomerangStep: (bSlot) => {
       props = props.map(prop => {
-        if (!prop.destroyed && physicsEngine.checkAABBRaw(bSlot.x - 8, bSlot.y - 8, 16, 16, prop.x - 10, prop.y - 10, 20, 20)) {
+        if (!prop.destroyed && prop.type !== 'pedestal' && prop.type !== 'chest' && physicsEngine.checkAABBRaw(bSlot.x - 8, bSlot.y - 8, 16, 16, prop.x - 10, prop.y - 10, 20, 20)) {
           if (prop.type === 'pot') sfx.potBreak();
           else sfx.bushCut();
           spawnDropItem(prop.x, prop.y);
@@ -1366,10 +1378,25 @@ function executeYItem() {
 }
 
 function executeInteract() {
+  if (isGameOver) return;
+  // A-button advances an open schema dialog; ignored while a locking cutscene owns the actors
+  if (dialogEngine.isOpen()) { advanceSchemaDialog(); return; }
+  if (cutsceneVM.isInputLocked()) return;
+  // BEJSON 105a ON_INTERACT triggers (cave altar, castle door, debug pads)
+  if (cutsceneVM.evaluateInteractTriggers(worldState, dialogEngine, cutsceneBridge)) {
+    sfx.chime();
+    return;
+  }
   sfx.chime();
   screenEffects.triggerFlash('#FFFFFF', 0.2, 0.15);
   props = props.map(prop => {
     if (!prop.destroyed && physicsEngine.checkAABBRaw(px - 18, py - 18, 36, 36, prop.x - 12, prop.y - 12, 24, 24)) {
+      if (prop.type === 'chest') {
+        if (!prop.opened) {
+          return openChestProp(prop);
+        }
+        return prop;
+      }
       if (prop.type === 'pedestal') {
         if (prop.itemId) {
           inventoryState.setEquippedYItem(prop.itemId);
@@ -1386,25 +1413,284 @@ function executeInteract() {
 }
 
 // Boot and load BEJSON datasets
+// ---------------------------------------------------------------------------
+// BEJSON 105a Cutscene Director wiring (1:1 with React GameViewport / bejsonEngine)
+// ---------------------------------------------------------------------------
+function isCutsceneTileWalkable(col, row) {
+  const lvl = bejsonGaming.getLevels().find(l => l.slug === currentLevelSlug);
+  const w = (lvl && lvl.width) || tilesW || 64;
+  const h = (lvl && lvl.height) || tilesH || 64;
+  if (col <= 0 || row <= 0 || col >= w - 1 || row >= h - 1) return false;
+  if (currentLevelSlug === 'overworld_grid') {
+    const t = bejsonGaming.getOverworldTile(col, row, currentLevelSlug);
+    if (t) return !t.solid;
+  } else if (currentLevelSlug === 'shadow_cave') {
+    const t = bejsonGaming.getShadowCaveTile(col, row);
+    if (t) return !t.solid;
+  } else if (currentLevelSlug === 'ganons_tower') {
+    const t = bejsonGaming.getGanonsTowerTile(col, row);
+    if (t) return !t.solid;
+  } else if (currentLevelSlug === 'debug_chamber') {
+    if (bejsonGaming.isDebugChamberPillarTile(col, row)) return false;
+  }
+  return true;
+}
+
+const cutsceneBridge = {
+  getLevelSlug: () => currentLevelSlug,
+  getPlayerPos: () => ({ x: px, y: py }),
+  setPlayerPos: (x, y) => { px = x; py = y; },
+  getPlayerFacing: () => playerFacing,
+  setPlayerFacing: (dir) => { playerFacing = dir; },
+  getTileSizePx: () => tileUnitPx,
+  isTileWalkable: (col, row) => isCutsceneTileWalkable(col, row),
+  getEvalContext: () => ({
+    levelSlug: currentLevelSlug,
+    playerFacing,
+    rupees: shadowEngine.rupees,
+    inventorySlugs: []
+  }),
+  playSfx: (name) => {
+    const fn = sfx[name];
+    if (typeof fn === 'function') fn();
+    else sfx.chime();
+  },
+  triggerShake: (intensity, durationSec) => screenEffects.triggerShake(intensity, durationSec),
+  triggerFlash: (colorHex, alpha, durationSec) => screenEffects.triggerFlash(colorHex, alpha, durationSec),
+  unlockItem: (itemSlug) => {
+    shadowEngine.unlockYItem(itemSlug, true);
+    sfx.chime();
+  },
+  warpLevel: (levelSlug, spawnX, spawnY) => setDebugRoom(levelSlug, spawnX, spawnY)
+};
+
+// ---- Schema dialog overlay (DOM) driven by BejsonDialogEngine snapshots ----
+let schemaDialogSnap = null;
+let schemaDialogShown = 0;
+let schemaDialogEls = null;
+
+function ensureSchemaDialogOverlay() {
+  if (schemaDialogEls) return schemaDialogEls;
+  const host = document.getElementById('viewport-container');
+  if (!host) return null;
+  const box = document.createElement('div');
+  box.id = 'schema-dialog';
+  box.style.cssText = 'display:none;position:absolute;left:8px;right:8px;bottom:34px;z-index:40;background:rgba(5,2,4,0.94);' +
+    'border:2px solid #DE2626;border-radius:6px;padding:10px 12px;font-family:monospace;color:#fff;box-shadow:0 0 18px rgba(222,38,38,0.5);cursor:pointer;';
+  const speaker = document.createElement('div');
+  speaker.style.cssText = 'font-size:10px;font-weight:bold;letter-spacing:0.12em;text-transform:uppercase;margin-bottom:6px;';
+  const text = document.createElement('div');
+  text.style.cssText = 'font-size:12px;line-height:1.5;min-height:54px;white-space:pre-wrap;';
+  const choices = document.createElement('div');
+  choices.style.cssText = 'display:flex;flex-direction:column;gap:4px;margin-top:6px;';
+  const hint = document.createElement('div');
+  hint.style.cssText = 'font-size:9px;color:#a1a1aa;text-align:right;margin-top:4px;';
+  box.append(speaker, text, choices, hint);
+  host.appendChild(box);
+  box.addEventListener('pointerdown', (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest('[data-choice]')) return;
+    ev.preventDefault();
+    advanceSchemaDialog();
+  });
+
+  const skip = document.createElement('button');
+  skip.id = 'cutscene-skip';
+  skip.textContent = 'SKIP \u23E9';
+  skip.style.cssText = 'display:none;position:absolute;top:44px;right:8px;z-index:41;background:rgba(0,0,0,0.75);color:#fff;' +
+    'border:1px solid #DE2626;border-radius:4px;font:bold 10px monospace;padding:3px 8px;cursor:pointer;';
+  skip.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    cutsceneVM.skipActiveCutscene(worldState, dialogEngine, cutsceneBridge);
+    sfx.chime();
+  });
+  host.appendChild(skip);
+
+  schemaDialogEls = { box, speaker, text, choices, hint, skip };
+  return schemaDialogEls;
+}
+
+function renderSchemaDialog() {
+  const els = ensureSchemaDialogOverlay();
+  if (!els) return;
+  const snap = schemaDialogSnap;
+  if (!snap) {
+    els.box.style.display = 'none';
+    return;
+  }
+  els.box.style.display = 'block';
+  els.speaker.textContent = snap.speaker || '';
+  els.speaker.style.color = snap.speakerBadgeHex || '#DE2626';
+  els.choices.innerHTML = '';
+  updateSchemaDialogText();
+}
+
+function updateSchemaDialogText() {
+  const els = schemaDialogEls;
+  const snap = schemaDialogSnap;
+  if (!els || !snap) return;
+  const full = String(snap.fullText || '');
+  const n = Math.min(full.length, Math.floor(schemaDialogShown));
+  els.text.textContent = full.slice(0, n);
+  const done = n >= full.length;
+  if (done && snap.choices.length > 0 && els.choices.childElementCount === 0) {
+    snap.choices.forEach((ch) => {
+      const b = document.createElement('button');
+      b.setAttribute('data-choice', String(ch.index));
+      b.textContent = `\u25B8 ${ch.label}`;
+      b.style.cssText = 'text-align:left;background:#18181b;color:#fff;border:1px solid #DE2626;border-radius:4px;font:11px monospace;padding:5px 8px;cursor:pointer;';
+      b.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        sfx.chime();
+        dialogEngine.selectChoice(ch.index, worldState, cutsceneBridge.getEvalContext());
+      });
+      els.choices.appendChild(b);
+    });
+  }
+  els.hint.textContent = !done ? '\u25BC' : (snap.choices.length > 0 ? 'SELECT' : (snap.hasNextNode ? 'A / TAP \u25B6' : 'A / TAP \u2716'));
+}
+
+function tickSchemaDialogTypewriter() {
+  const snap = schemaDialogSnap;
+  if (snap) {
+    const full = String(snap.fullText || '');
+    if (schemaDialogShown < full.length) {
+      schemaDialogShown = Math.min(full.length, schemaDialogShown + 16.7 / Math.max(6, snap.speedMs || 22));
+      updateSchemaDialogText();
+    }
+  }
+  const els = schemaDialogEls;
+  if (els) {
+    const info = cutsceneVM.getActiveCutsceneInfo();
+    els.skip.style.display = info && info.skippable ? 'block' : 'none';
+  }
+}
+
+function advanceSchemaDialog() {
+  const snap = schemaDialogSnap;
+  if (!snap) return;
+  const full = String(snap.fullText || '');
+  if (schemaDialogShown < full.length) {
+    schemaDialogShown = full.length;
+    updateSchemaDialogText();
+    return;
+  }
+  if (snap.choices.length > 0) return;
+  sfx.chime();
+  dialogEngine.advance(worldState, cutsceneBridge.getEvalContext());
+}
+
+function drawCutsceneActor(act, tick) {
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+  ctx.beginPath();
+  ctx.ellipse(act.x, act.y + 9, 8, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const bob = act.isMoving ? Math.sin(tick * 0.45) * 1.5 : 0;
+  const ay = act.y + bob;
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(act.x - 8, ay - 9, 16, 18);
+  ctx.fillStyle = act.colorHex || '#2563eb';
+  ctx.fillRect(act.x - 7, ay - 6, 14, 13);
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(act.x - 7, ay - 1, 14, 2);
+  ctx.fillStyle = '#a1a1aa';
+  ctx.fillRect(act.x - 6, ay - 12, 12, 7);
+  ctx.fillStyle = '#DE2626';
+  ctx.fillRect(act.x - 2, ay - 15, 4, 4);
+  ctx.fillStyle = '#ffffff';
+  if (act.facing === 'DOWN') {
+    ctx.fillRect(act.x - 4, ay - 8, 2, 2);
+    ctx.fillRect(act.x + 2, ay - 8, 2, 2);
+  } else if (act.facing === 'LEFT') {
+    ctx.fillRect(act.x - 5, ay - 8, 2, 2);
+  } else if (act.facing === 'RIGHT') {
+    ctx.fillRect(act.x + 3, ay - 8, 2, 2);
+  }
+  if (act.emote) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(act.x - 6, ay - 28, 12, 11);
+    ctx.strokeStyle = '#DE2626';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(act.x - 6, ay - 28, 12, 11);
+    ctx.fillStyle = '#DE2626';
+    ctx.font = 'bold 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(act.emote, act.x, ay - 19);
+    ctx.textAlign = 'left';
+  }
+}
+
+function drawPlayerCutscenePose(pose, tick) {
+  const riseLift = pose === 'RISING' ? 4 + Math.sin(tick * 0.25) * 2 : 0;
+  const pyPose = py - riseLift;
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+  ctx.beginPath();
+  ctx.ellipse(px, py + 9, 13, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  if (pose === 'RISING') {
+    ctx.save();
+    ctx.strokeStyle = '#DE2626';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 4, 16 + Math.sin(tick * 0.3) * 3, 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(px, py - 4, 12, 4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(px - 11, pyPose + 4, 22, 6);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(px - 11, pyPose + 4, 22, 6);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(px - 8, pyPose - 8, 16, 13);
+  ctx.fillStyle = '#DE2626';
+  ctx.fillRect(px - 8, pyPose + 1, 16, 3);
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(px - 9, pyPose - 15, 18, 8);
+  ctx.fillStyle = '#DE2626';
+  ctx.fillRect(px - 4, pyPose - 17, 8, 3);
+  ctx.fillRect(px - 6, pyPose - 8, 4, 3);
+  ctx.fillRect(px + 2, pyPose - 8, 4, 3);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(px - 5, pyPose - 7, 2, 1);
+  ctx.fillRect(px + 3, pyPose - 7, 2, 1);
+}
+
 async function bootVanillaEngine() {
   // Data root resolves relative to this module via Engines/JS/config.json (-> root game_data/raw).
+  const defaultRawBase = new URL('../../game_data/raw/', import.meta.url);
   let rawRoot = '../../game_data/raw';
   try {
     const cfgResp = await fetch(new URL('./config.json', import.meta.url));
     if (cfgResp.ok) {
       const cfg = await cfgResp.json();
-      if (cfg && typeof cfg.raw_data_path === 'string') rawRoot = cfg.raw_data_path.trim();
+      if (cfg && typeof cfg.raw_data_path === 'string' && cfg.raw_data_path.trim()) {
+        rawRoot = cfg.raw_data_path.trim();
+      }
+    } else {
+      console.warn(`[Vanilla Mirror] config.json HTTP ${cfgResp.status}, using default raw_data_path.`);
     }
   } catch (err) {
     console.warn('[Vanilla Mirror] config.json unreadable, using default raw_data_path:', err);
   }
-  const rawBase = new URL(rawRoot.endsWith('/') ? rawRoot : rawRoot + '/', import.meta.url);
+  let rawBase = new URL(rawRoot.endsWith('/') ? rawRoot : rawRoot + '/', import.meta.url);
+  if (typeof window !== 'undefined' && window.location && window.location.origin && window.location.origin !== 'null' && rawBase.origin !== window.location.origin) {
+    console.error(`[Vanilla Mirror] Blocked cross-origin raw_data_path '${rawBase.href}'. Falling back to same-origin default.`);
+    rawBase = defaultRawBase;
+  }
 
   const filesToLoad = [
     { key: 'levels', url: new URL('levels/levels.105.bejson', rawBase).href },
     { key: 'actors', url: new URL('actors/actors.105.bejson', rawBase).href },
     { key: 'actor_stats', url: new URL('actor_stats/actor_stats.105.bejson', rawBase).href },
     { key: 'items', url: new URL('items/items.105.bejson', rawBase).href },
+    { key: 'weapons_combat_registry', url: new URL('items/weapons_combat_registry.105a.bejson', rawBase).href },
+    { key: 'biomes', url: new URL('biomes/biomes.105.bejson', rawBase).href },
     { key: 'sprites', url: new URL('sprites/sprites_manifest.105a.bejson', rawBase).href },
     { key: 'tiles', url: new URL('tiles/tiles_manifest.105a.bejson', rawBase).href },
     { key: 'audio', url: new URL('audio/audio_manifest.105a.bejson', rawBase).href },
@@ -1412,39 +1698,117 @@ async function bootVanillaEngine() {
     { key: 'events', url: new URL('events/events.105.bejson', rawBase).href },
     { key: 'objects', url: new URL('objects/objects.105.bejson', rawBase).href },
     { key: 'object_rules', url: new URL('object_rules/object_rules.105.bejson', rawBase).href },
+    { key: 'dialogs', url: new URL('dialogs/dialogs.105a.bejson', rawBase).href },
+    { key: 'quests', url: new URL('quests/quests.105a.bejson', rawBase).href },
+    { key: 'world_state', url: new URL('world_state/world_state.105a.bejson', rawBase).href },
+    { key: 'triggers', url: new URL('triggers/triggers.105a.bejson', rawBase).href },
+    { key: 'cutscenes', url: new URL('cutscenes/cutscenes.105a.bejson', rawBase).href },
     { key: 'chunk', url: new URL('chunks/cave_chunk_0_0.105.bejson', rawBase).href },
+    { key: 'ganons_tower_chunk', url: new URL('chunks/ganons_tower_chunk_0_0.105.bejson', rawBase).href },
+    { key: 'overworld_sw_sectors', url: new URL('chunks/overworld_sw_sectors.105a.bejson', rawBase).href },
     { key: 'overworld_chunk', url: new URL('chunks/overworld_grid_chunk_0_3.105a.bejson', rawBase).href },
     { key: 'overworld_chunk_0_2', url: new URL('chunks/overworld_grid_chunk_0_2.105a.bejson', rawBase).href },
     { key: 'overworld_chunk_1_2', url: new URL('chunks/overworld_grid_chunk_1_2.105a.bejson', rawBase).href },
     { key: 'overworld_chunk_0_3', url: new URL('chunks/overworld_grid_chunk_0_3.105a.bejson', rawBase).href },
     { key: 'overworld_chunk_1_3', url: new URL('chunks/overworld_grid_chunk_1_3.105a.bejson', rawBase).href },
+    { key: 'dim_oot_sectors', url: new URL('chunks/dim_oot_sectors.105a.bejson', rawBase).href },
+    { key: 'dim_ww_sectors', url: new URL('chunks/dim_ww_sectors.105a.bejson', rawBase).href },
+    { key: 'dim_alttp_sectors', url: new URL('chunks/dim_alttp_sectors.105a.bejson', rawBase).href },
+    { key: 'dim_tp_sectors', url: new URL('chunks/dim_tp_sectors.105a.bejson', rawBase).href },
     { key: 'debug_chunk', url: new URL('chunks/debug_chunk_0_0.105.bejson', rawBase).href }
   ];
 
-  for (const f of filesToLoad) {
+  assetLoadErrors = [];
+  await Promise.all(filesToLoad.map(async (f) => {
     try {
       const resp = await fetch(f.url);
       if (resp.ok) {
         const doc = await resp.json();
-        bejsonGaming.registerDocument(f.key, doc);
+        const ok = bejsonGaming.registerDocument(f.key, doc);
+        if (!ok) assetLoadErrors.push(`${f.key}: invalid BEJSON document`);
+      } else {
+        const msg = `${f.key}: HTTP ${resp.status} (${f.url})`;
+        assetLoadErrors.push(msg);
+        console.error(`[Vanilla Mirror] Failed loading ${msg}`);
       }
     } catch (err) {
-      console.warn(`[Vanilla Mirror] Failed loading ${f.url}:`, err);
+      const msg = `${f.key}: ${err && err.message ? err.message : String(err)}`;
+      assetLoadErrors.push(msg);
+      console.error(`[Vanilla Mirror] Network error loading ${f.url}:`, err);
     }
+  }));
+
+  // Hydrate Combat, World State & Dialog engines from BEJSON tables (O(1) Field Map Cache)
+  combatEngine.loadFromDocuments(
+    bejsonGaming.getDocument('weapons_combat_registry'),
+    bejsonGaming.getDocument('items'),
+    bejsonGaming.getDocument('actor_stats')
+  );
+  shadowEngine.syncDefaultsFromCombatEngine();
+  worldState.loadFromDocuments(
+    bejsonGaming.getDocument('world_state'),
+    bejsonGaming.getDocument('quests')
+  );
+  dialogEngine.loadFromDocument(bejsonGaming.getDocument('dialogs'));
+  // Hydrate the BEJSON 105a cutscene director + conditional triggers (was fetched but never used)
+  cutsceneVM.loadFromDocuments(
+    bejsonGaming.getDocument('cutscenes'),
+    bejsonGaming.getDocument('triggers')
+  );
+  worldState.setCallbacks({
+    onGrantRupees: (amt) => {
+      shadowEngine.rupees = Math.min(shadowEngine.maxRupees, shadowEngine.rupees + amt);
+      sfx.rupee();
+    },
+    onRunCutscene: (cutsceneSlug) => cutsceneVM.queueCutscene(cutsceneSlug),
+    onUnlockItem: (itemSlug) => {
+      shadowEngine.unlockYItem(itemSlug, true);
+      sfx.chime();
+    },
+    onResetDebugTrials: () => {
+      worldState.resetToDefaults();
+      cutsceneVM.resetSession();
+      if (typeof shadowEngine.resetUnlockedYItems === 'function') shadowEngine.resetUnlockedYItems();
+    },
+    onQuestUpdated: (quest, _rt, evtType) => {
+      if (evtType === 'COMPLETED' || evtType === 'STAGE_ADVANCED') sfx.chime();
+    }
+  });
+  dialogEngine.setOnChangeListener((snap) => {
+    schemaDialogSnap = snap;
+    schemaDialogShown = 0;
+    renderSchemaDialog();
+  });
+  ensureSchemaDialogOverlay();
+  window.__SS_DEBUG__ = { cutsceneVM, worldState, dialogEngine }; // diagnostics for Playwright/devtools
+
+  // Preload & decode reusable SVG/PNG Sprite Assets from BEJSON sprites_manifest.105a.bejson
+  const spriteStats = await bejsonGaming.preloadSvgSpriteCacheAsync();
+  console.log(`[Vanilla Mirror] Sprites ready: ${spriteStats.loaded}/${spriteStats.queued} loaded, ${spriteStats.failed} failed.`);
+  if (spriteStats.loaded === 0 && assetLoadErrors.length > 0) {
+    console.error('[Vanilla Mirror] Zero textures loaded! Serve from repository root via `python3 Engines/JS/launch_js_engine.py`.');
   }
-  // Bind loaded BEJSON registries for runtime lookup (portals, events, audio, objects, object_rules, chunks)
-  window.__BEJSON_RUNTIME__ = {
+
+  // Bind frozen BEJSON runtime snapshot for diagnostics
+  window.__BEJSON_RUNTIME__ = Object.freeze({
     portals: bejsonGaming.getDocument('portals'),
     events: bejsonGaming.getDocument('events'),
     audio: bejsonGaming.getDocument('audio'),
+    sprites: bejsonGaming.getDocument('sprites'),
+    svgSpriteCache: bejsonGaming.svgSpriteCache,
     objects: bejsonGaming.getDocument('objects'),
     object_rules: bejsonGaming.getDocument('object_rules'),
+    weapons_combat_registry: bejsonGaming.getDocument('weapons_combat_registry'),
+    dialogs: bejsonGaming.getDocument('dialogs'),
+    quests: bejsonGaming.getDocument('quests'),
+    world_state: bejsonGaming.getDocument('world_state'),
     chunks: {
       shadow_cave: bejsonGaming.getDocument('chunk'),
+      ganons_tower: bejsonGaming.getDocument('ganons_tower_chunk'),
       overworld_grid: bejsonGaming.getDocument('overworld_chunk'),
       debug_chamber: bejsonGaming.getDocument('debug_chunk')
     }
-  };
+  });
   setDebugRoom(isDebugMode ? 'debug_chamber' : realWorldLevelSlug);
   requestAnimationFrame(gameLoop);
 }
@@ -1452,6 +1816,9 @@ async function bootVanillaEngine() {
 function updatePhysics() {
   if (isGameOver) return;
   tickCount++;
+  // Step BEJSON 105a cooperative cutscene VM + ON_MAP_LOAD / ON_TOUCH triggers (React GameViewport parity)
+  cutsceneVM.tick(worldState, dialogEngine, cutsceneBridge);
+  const inputFrozen = cutsceneVM.isInputLocked() || dialogEngine.isOpen();
   // Balanced movement speed: 2.2 normal walk, 3.2 shift sprint (Zelda ALttP calibrated)
   const speed = keys['shift'] ? 3.2 : 2.2;
   let dx = 0;
@@ -1470,6 +1837,12 @@ function updatePhysics() {
   if (Math.hypot(joystickVector.x, joystickVector.y) > 0.12) {
     dx = joystickVector.x * speed;
     dy = joystickVector.y * speed;
+  }
+
+  // Freeze player movement while a locking cutscene or branching dialog is active
+  if (inputFrozen) {
+    dx = 0;
+    dy = 0;
   }
 
   // 8-directional movement with 4-directional cardinal facing & first-input priority latch
@@ -1504,10 +1877,12 @@ function updatePhysics() {
     else if (pTileX >= 32 && pTileY < 32) activeBiomeSlug = 'sanctuary_obsidian';
     else if (pTileX < 32 && pTileY >= 32) activeBiomeSlug = 'subterranean_cave';
     else activeBiomeSlug = 'desert_sand';
-  } else if (currentLevelSlug === 'ganon_sanctuary') {
+  } else if (currentLevelSlug === 'ganons_tower') {
     activeBiomeSlug = 'sanctuary_obsidian';
-  } else if (currentLevelSlug === 'forgotten_cavern') {
+  } else if (currentLevelSlug === 'shadow_cave') {
     activeBiomeSlug = 'subterranean_cave';
+  } else if (currentLevelSlug === 'overworld_grid') {
+    activeBiomeSlug = 'dark_grass';
   }
 
   const activeAudioProf = bejsonGaming.getAudioProfileForBiome ? bejsonGaming.getAudioProfileForBiome(activeBiomeSlug) : {
@@ -1531,37 +1906,78 @@ function updatePhysics() {
   if (bowCooldown > 0) bowCooldown--;
   if (playerHurtTime > 0) playerHurtTime--;
 
-  // 45° Diagonal Wall-Sliding Vector Math
-  let nextPx = px + dx;
-  let nextPy = py + dy;
-
-  if (nextPx < 24 || nextPx > mapWorldWidth - 24) {
-    dx = 0; // Perpendicular horizontal incidence zeroes out, vertical slide preserved
-    nextPx = Math.max(24, Math.min(mapWorldWidth - 24, px + playerKnockback.vx));
-  }
-  if (nextPy < 24 || nextPy > mapWorldHeight - 24) {
-    dy = 0; // Perpendicular vertical incidence zeroes out, horizontal slide preserved
-    nextPy = Math.max(24, Math.min(mapWorldHeight - 24, py + playerKnockback.vy));
-  }
-
-  // Prop collisions with axis-separated box sliding
-  props.forEach(pr => {
-    if (!pr.destroyed) {
-      if (physicsEngine.checkAABBRaw(nextPx - 8, py - 8, 16, 16, pr.x - 9, pr.y - 9, 18, 18)) nextPx = px;
-      if (physicsEngine.checkAABBRaw(px - 8, nextPy - 8, 16, 16, pr.x - 9, pr.y - 9, 18, 18)) nextPy = py;
+  // BEJSON-Driven Solid Tile Collision Check (Overworld 64-sector, Shadow Cave, Ganon's Tower & Debug Pillars)
+  const isOverworldSolidAt = (testX, testY, halfW = 6, topOff = 2, botOff = 7) => {
+    const minC = Math.floor((testX - halfW) / tileUnitPx);
+    const maxC = Math.floor((testX + halfW) / tileUnitPx);
+    const minR = Math.floor((testY - topOff) / tileUnitPx);
+    const maxR = Math.floor((testY + botOff) / tileUnitPx);
+    for (let rr = minR; rr <= maxR; rr++) {
+      for (let cc = minC; cc <= maxC; cc++) {
+        if (currentLevelSlug === 'overworld_grid') {
+          const tile = bejsonGaming.getOverworldTile(cc, rr, currentLevelSlug);
+          if (tile && tile.solid) return true;
+        } else if (currentLevelSlug === 'shadow_cave') {
+          const tile = bejsonGaming.getShadowCaveTile(cc, rr);
+          if (tile && tile.solid) return true;
+        } else if (currentLevelSlug === 'ganons_tower') {
+          const tile = bejsonGaming.getGanonsTowerTile(cc, rr);
+          if (tile && tile.solid) return true;
+        } else if (currentLevelSlug === 'debug_chamber') {
+          if (bejsonGaming.isDebugChamberPillarTile(cc, rr)) return true;
+        }
+      }
     }
-  });
+    return false;
+  };
+
+  // 45° Diagonal Wall-Sliding Vector Math + Solid BEJSON Tile & Prop Collision (sub-stepped)
+  const moveSteps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 4));
+  const stepDx = dx / moveSteps;
+  const stepDy = dy / moveSteps;
+  let nextPx = px;
+  let nextPy = py;
+
+  for (let s = 0; s < moveSteps; s++) {
+    const candX = Math.max(24, Math.min(mapWorldWidth - 24, nextPx + stepDx));
+    let blockedX = isOverworldSolidAt(candX, nextPy);
+    if (!blockedX) {
+      for (const pr of props) {
+        if (!pr.destroyed && physicsEngine.checkAABBRaw(candX - 8, nextPy - 8, 16, 16, pr.x - 9, pr.y - 9, 18, 18)) {
+          blockedX = true;
+          break;
+        }
+      }
+    }
+    if (!blockedX) nextPx = candX;
+
+    const candY = Math.max(24, Math.min(mapWorldHeight - 24, nextPy + stepDy));
+    let blockedY = isOverworldSolidAt(nextPx, candY);
+    if (!blockedY) {
+      for (const pr of props) {
+        if (!pr.destroyed && physicsEngine.checkAABBRaw(nextPx - 8, candY - 8, 16, 16, pr.x - 9, pr.y - 9, 18, 18)) {
+          blockedY = true;
+          break;
+        }
+      }
+    }
+    if (!blockedY) nextPy = candY;
+  }
 
   px = nextPx;
   py = nextPy;
 
-  // Threshold Doorway Transitions: Shadow Cave (Supertile 0x00) <-> Empty 8x8 Overworld Grid (Sector 0x1B)
+  // Threshold Doorway Transitions: Shadow Cave <-> Corrupted Hyrule Overworld <-> Ganon's Tower
   if (currentLevelSlug === 'shadow_cave' && py >= 468 && Math.abs(px - 256) < 28) {
     const out = spatialWorldEngine.exitShadowCaveToOverworld();
     setDebugRoom('overworld_grid', out.spawnX, out.spawnY);
+  } else if (currentLevelSlug === 'ganons_tower' && py >= 468 && Math.abs(px - 256) < 32) {
+    setDebugRoom('overworld_grid', 256, 3912);
   } else if (currentLevelSlug === 'overworld_grid' && Math.abs(px - 1792) < 24 && Math.abs(py - 1784) < 16) {
     const inside = spatialWorldEngine.enterShadowCaveFromOverworld(px, py);
     setDebugRoom('shadow_cave', inside.spawnX, inside.spawnY);
+  } else if (currentLevelSlug === 'overworld_grid' && Math.abs(px - 256) < 28 && Math.abs(py - 3792) < 18) {
+    setDebugRoom('ganons_tower', 256, 408);
   }
 
   // Sheathing & Charging Logic
@@ -1583,8 +1999,6 @@ function updatePhysics() {
     isCharging = false;
   }
 
-  if (swordCooldown > 0) swordCooldown--;
-
   // Step inventory lockout timers ($3C sword lockout & $0301 action commit)
   const isSwordBusy = bHeldTime > 0 || isCharging || (slashAnim && slashAnim.timer > 0);
   inventoryState.setSwordLockout(isSwordBusy);
@@ -1595,8 +2009,12 @@ function updatePhysics() {
     px,
     py,
     onBoomerangStep: (bSlot) => {
+      if (bSlot.state && !bSlot.state.returning && isOverworldSolidAt(bSlot.x, bSlot.y, 4, 4, 4)) {
+        bSlot.state.returning = true;
+        sfx.hit();
+      }
       props = props.map(prop => {
-        if (!prop.destroyed && physicsEngine.checkAABBRaw(bSlot.x - 8, bSlot.y - 8, 16, 16, prop.x - 10, prop.y - 10, 20, 20)) {
+        if (!prop.destroyed && prop.type !== 'pedestal' && prop.type !== 'chest' && physicsEngine.checkAABBRaw(bSlot.x - 8, bSlot.y - 8, 16, 16, prop.x - 10, prop.y - 10, 20, 20)) {
           if (prop.type === 'pot') sfx.potBreak();
           else sfx.bushCut();
           spawnDropItem(prop.x, prop.y);
@@ -1613,14 +2031,20 @@ function updatePhysics() {
       });
     },
     onArrowStep: (aSlot) => {
+      if (isOverworldSolidAt(aSlot.x, aSlot.y, 3, 3, 3)) {
+        sfx.hit();
+        return true;
+      }
       let hit = false;
+      const dmg = aSlot.damage || 20;
+      const kbForce = aSlot.knockbackForce || 8.0;
       enemies = enemies.map(e => {
         if (e.hp > 0 && physicsEngine.checkAABBRaw(aSlot.x - 4, aSlot.y - 4, 8, 8, e.x - 10, e.y - 10, 20, 20)) {
           hit = true;
           sfx.hit();
-          const newHp = Math.max(0, e.hp - 20);
+          const newHp = Math.max(0, e.hp - dmg);
           if (newHp === 0) spawnDropItem(e.x, e.y);
-          const kb = physicsEngine.calculateKnockbackVector(aSlot.x, aSlot.y, e.x, e.y, 8.0);
+          const kb = physicsEngine.calculateKnockbackVector(aSlot.x, aSlot.y, e.x, e.y, kbForce);
           return { ...e, hp: newHp, hurtTime: 10, knockback: kb };
         }
         return e;
@@ -1674,17 +2098,26 @@ function updatePhysics() {
         });
       }
 
-      if (p.type === 'arrow') {
+      if (p.type === 'arrow' || p.type === 'bolt') {
+        if (isOverworldSolidAt(nx, ny, 3, 3, 3)) {
+          sfx.hit();
+          return { ...p, x: nx, y: ny, timer: 0 };
+        }
+        let hitEnemy = false;
+        const dmg = p.damage || 20;
+        const kbForce = p.knockbackForce || 8.0;
         enemies = enemies.map(e => {
-          if (e.hp > 0 && physicsEngine.checkAABBRaw(nx - 4, ny - 4, 8, 8, e.x - 10, e.y - 10, 20, 20)) {
+          if (!hitEnemy && e.hp > 0 && physicsEngine.checkAABBRaw(nx - 4, ny - 4, 8, 8, e.x - 10, e.y - 10, 20, 20)) {
+            hitEnemy = true;
             sfx.hit();
-            const newHp = Math.max(0, e.hp - 20);
+            const newHp = Math.max(0, e.hp - dmg);
             if (newHp === 0) spawnDropItem(e.x, e.y);
-            const kb = physicsEngine.calculateKnockbackVector(p.x, p.y, e.x, e.y, 8.0);
+            const kb = physicsEngine.calculateKnockbackVector(p.x, p.y, e.x, e.y, kbForce);
             return { ...e, hp: newHp, hurtTime: 10, knockback: kb };
           }
           return e;
         });
+        if (hitEnemy) return { ...p, x: nx, y: ny, timer: 0 };
       }
 
       return { ...p, x: nx, y: ny, timer: nt };
@@ -1809,10 +2242,26 @@ function updatePhysics() {
       }
     }
 
+    // Axis-separated BEJSON solid tile collision for enemies
+    let safeEx = e.x;
+    let safeEy = e.y;
+    const clampedEx = Math.max(20, Math.min(mapWorldWidth - 20, ex));
+    if (!isOverworldSolidAt(clampedEx, safeEy, 7, 4, 7)) {
+      safeEx = clampedEx;
+    } else if (state === 'CHARGE') {
+      state = 'COOLDOWN'; timer = 40; cvx = 0; cvy = 0;
+    }
+    const clampedEy = Math.max(20, Math.min(mapWorldHeight - 20, ey));
+    if (!isOverworldSolidAt(safeEx, clampedEy, 7, 4, 7)) {
+      safeEy = clampedEy;
+    } else if (state === 'CHARGE') {
+      state = 'COOLDOWN'; timer = 40; cvx = 0; cvy = 0;
+    }
+
     return {
       ...e,
-      x: Math.max(20, Math.min(mapWorldWidth - 20, ex)),
-      y: Math.max(20, Math.min(mapWorldHeight - 20, ey)),
+      x: safeEx,
+      y: safeEy,
       aiState: state,
       aiTimer: timer,
       targetX: tx,
@@ -1856,8 +2305,10 @@ function render() {
   const clampMaxX = Math.max(clampMinX, spatialWorldEngine.cameraClamps.maxX - viewportWorldW);
   const clampMaxY = Math.max(clampMinY, spatialWorldEngine.cameraClamps.maxY - viewportWorldH);
 
-  let camX = px - viewportWorldW / 2 + screenEffects.shake.offsetX;
-  let camY = py - viewportWorldH / 2 + screenEffects.shake.offsetY;
+  const camFocusX = cutsceneVM.camera.active ? cutsceneVM.camera.x : px;
+  const camFocusY = cutsceneVM.camera.active ? cutsceneVM.camera.y : py;
+  let camX = camFocusX - viewportWorldW / 2 + screenEffects.shake.offsetX;
+  let camY = camFocusY - viewportWorldH / 2 + screenEffects.shake.offsetY;
 
   camX = Math.max(clampMinX, Math.min(clampMaxX, camX));
   camY = Math.max(clampMinY, Math.min(clampMaxY, camY));
@@ -1866,144 +2317,857 @@ function render() {
   ctx.scale(zoomScale, zoomScale);
   ctx.translate(-camX, -camY);
 
-  // 1. PASS 1 (BG1): TERRAIN METATILE MATRIX RENDERING
+  // 1. PASS 1 (BG1): TERRAIN METATILE MATRIX RENDERING (React viewportTerrainRenderer.ts 1:1 Parity)
   const minCol = Math.max(0, Math.floor(camX / tileUnitPx) - 1);
   const maxCol = Math.min(tilesW - 1, Math.ceil((camX + viewportWorldW) / tileUnitPx) + 1);
   const minRow = Math.max(0, Math.floor(camY / tileUnitPx) - 1);
   const maxRow = Math.min(tilesH - 1, Math.ceil((camY + viewportWorldH) / tileUnitPx) + 1);
 
   const isShadowCave = currentLevelSlug === 'shadow_cave';
+  const isGanonsTower = currentLevelSlug === 'ganons_tower';
+  const isGothicInterior = isShadowCave || isGanonsTower;
+  const isOverworld = currentLevelSlug === 'overworld_grid';
+  const shadowCaveWorldObjs = isShadowCave ? bejsonGaming.getLevelWorldObjects('shadow_cave') : [];
+  const ganonsTowerWorldObjs = isGanonsTower ? bejsonGaming.getLevelWorldObjects('ganons_tower') : [];
+  const overworldWorldObjs = isOverworld ? bejsonGaming.getLevelWorldObjects('overworld_grid') : [];
 
   for (let r = minRow; r <= maxRow; r++) {
     for (let c = minCol; c <= maxCol; c++) {
       const tx = c * tileUnitPx;
       const ty = r * tileUnitPx;
       const isBoundary = r === 0 || r === tilesH - 1 || c === 0 || c === tilesW - 1;
-      const isSouthExitGap = isShadowCave && r === tilesH - 1 && c >= 15 && c <= 17;
+      const isSouthExitGap = isGothicInterior && r === tilesH - 1 && c >= 15 && c <= 17;
 
-      if (isBoundary && !isSouthExitGap) {
-        ctx.fillStyle = isShadowCave ? '#1f1924' : '#1c281e';
+      if (isBoundary && !isSouthExitGap && !isGothicInterior) {
+        ctx.fillStyle = '#1c281e';
         ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-        ctx.fillStyle = isShadowCave ? '#2d2436' : '#2d4232';
+        ctx.fillStyle = '#2d4232';
         ctx.fillRect(tx + 2, ty + 2, tileUnitPx - 4, 12);
-        ctx.strokeStyle = isShadowCave ? '#110c17' : '#0f1710';
+        ctx.strokeStyle = '#0f1710';
         ctx.lineWidth = 1;
         ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
       } else if (currentLevelSlug === 'debug_chamber') {
-        const isHallway = (c >= 30 && c <= 33) || (r >= 30 && r <= 33);
-        if (isHallway) {
-          const altWay = (r + c) % 2 === 0;
-          ctx.fillStyle = altWay ? '#52525b' : '#3f3f46';
+        if (bejsonGaming.isDebugChamberPillarTile(c, r)) {
+          ctx.fillStyle = '#52525b';
           ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-        } else if (c < 30 && r < 30) {
-          const alt = (r + c) % 2 === 0;
-          ctx.fillStyle = alt ? '#2e7d32' : '#256628';
-          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-        } else if (c > 33 && r < 30) {
-          const alt = (r + c) % 2 === 0;
-          ctx.fillStyle = alt ? '#26262a' : '#1e1e22';
-          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-        } else if (c < 30 && r > 33) {
-          const alt = (r + c) % 2 === 0;
-          ctx.fillStyle = alt ? '#3f3f46' : '#27272a';
-          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          ctx.fillStyle = '#71717a';
+          ctx.fillRect(tx + 1, ty + 1, tileUnitPx - 2, 5);
+          ctx.fillStyle = '#DE2626';
+          ctx.fillRect(tx + 2, ty + 2, tileUnitPx - 4, 2);
+          ctx.strokeStyle = '#09090b';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
         } else {
+          const isHallway = (c >= 30 && c <= 33) || (r >= 30 && r <= 33);
           const alt = (r + c) % 2 === 0;
-          ctx.fillStyle = alt ? '#b45309' : '#92400e';
-          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          if (isHallway) {
+            ctx.fillStyle = alt ? '#52525b' : '#3f3f46';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.strokeStyle = '#27272a';
+            ctx.lineWidth = 0.5;
+            ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
+          } else if (c < 30 && r < 30) {
+            ctx.fillStyle = alt ? '#2e7d32' : '#256628';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          } else if (c > 33 && r < 30) {
+            ctx.fillStyle = alt ? '#26262a' : '#1e1e22';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.strokeStyle = '#333338';
+            ctx.lineWidth = 0.5;
+            ctx.strokeRect(tx + 1, ty + 1, tileUnitPx - 2, tileUnitPx - 2);
+          } else if (c < 30 && r > 33) {
+            ctx.fillStyle = alt ? '#3f3f46' : '#27272a';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          } else {
+            ctx.fillStyle = alt ? '#b45309' : '#92400e';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          }
         }
-      } else if (isShadowCave) {
-        // Supertile 0x00: Shadow Cave (Home Base) — 32x32 metatiles (512x512 px) with 4 Quadrants
-        const isCenterPath = c >= 15 && c <= 17 && r >= 14;
-        if (isCenterPath) {
-          ctx.fillStyle = '#7f1d1d';
+      } else if (isGothicInterior) {
+        const scTile = isGanonsTower
+          ? bejsonGaming.getGanonsTowerTile(c, r)
+          : bejsonGaming.getShadowCaveTile(c, r);
+        const g = scTile ? scTile.ground : 1;
+        const alt = (r + c) % 2 === 0;
+        if (g === 0) {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          if (((c * 13 + r * 7) % 11) === 0) {
+            ctx.fillStyle = '#18181b';
+            ctx.fillRect(tx + 4, ty + 6, 4, 1);
+          }
+        } else if (g === 2) {
+          ctx.fillStyle = '#050507';
+          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          ctx.fillStyle = '#141418';
+          ctx.fillRect(tx + 1, ty + 1, tileUnitPx - 2, 11);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+          ctx.fillRect(tx + 1, ty + 1, tileUnitPx - 2, 1.5);
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
+          if ((c + r * 3) % 5 === 0) {
+            const veinPulse = 0.5 + 0.5 * Math.sin(tickCount * 0.05 + c + r);
+            ctx.fillStyle = `rgba(222, 38, 38, ${(0.35 + veinPulse * 0.45).toFixed(2)})`;
+            ctx.fillRect(tx + 4, ty + 5, 6, 1.5);
+            ctx.fillRect(tx + 8, ty + 6, 1.5, 5);
+          }
+        } else if (g === 3) {
+          ctx.fillStyle = alt ? '#15151a' : '#111116';
+          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+          ctx.lineWidth = 0.75;
+          ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
+          if ((c === 11 || c === 20 || r === 11 || r === 20) && (c >= 11 && c <= 20 && r >= 11 && r <= 20)) {
+            ctx.fillStyle = 'rgba(222, 38, 38, 0.25)';
+            ctx.fillRect(tx + 7, ty + 7, 2, 2);
+          }
+        } else if (g === 4) {
+          ctx.fillStyle = '#09090b';
           ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
           ctx.fillStyle = '#991b1b';
-          ctx.fillRect(tx + 2, ty + 2, tileUnitPx - 4, tileUnitPx - 4);
-        } else {
-          const alt = (r + c) % 2 === 0;
-          ctx.fillStyle = alt ? '#26262a' : '#1e1e22';
+          ctx.fillRect(tx + 1, ty, tileUnitPx - 2, tileUnitPx);
+          ctx.fillStyle = '#DE2626';
+          ctx.fillRect(tx + 3, ty, tileUnitPx - 6, tileUnitPx);
+          ctx.fillStyle = '#ffffff';
+          if (c === 15) ctx.fillRect(tx + 1, ty, 1.5, tileUnitPx);
+          if (c === 16) ctx.fillRect(tx + tileUnitPx - 2.5, ty, 1.5, tileUnitPx);
+          if (r % 2 === 0) {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+            ctx.fillRect(tx + 4, ty + 7, tileUnitPx - 8, 2);
+          }
+        } else if (g === 5) {
+          ctx.fillStyle = '#0a0a0e';
           ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-          ctx.strokeStyle = '#333338';
-          ctx.lineWidth = 0.5;
-          ctx.strokeRect(tx + 1, ty + 1, tileUnitPx - 2, tileUnitPx - 2);
-        }
-        // Subtle 256px Quadrant dividing lines (c === 16 or r === 16)
-        if (c === 16 || r === 16) {
-          ctx.strokeStyle = 'rgba(245, 158, 11, 0.16)';
+          const pulse = 0.55 + 0.45 * Math.sin(tickCount * 0.08 - (Math.abs(c - 16) + Math.abs(r - 16)) * 0.6);
+          ctx.fillStyle = `rgba(222, 38, 38, ${(0.45 + pulse * 0.55).toFixed(2)})`;
+          ctx.fillRect(tx + 4, ty + 4, 8, 8);
+          ctx.fillStyle = `rgba(255, 255, 255, ${(pulse * 0.55).toFixed(2)})`;
+          ctx.fillRect(tx + 7, ty + 7, 2, 2);
+          ctx.strokeStyle = '#1f1f26';
           ctx.lineWidth = 1;
-          ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
+          ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
+        } else if (g === 6) {
+          ctx.fillStyle = '#09090b';
+          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(tx + 1.5, ty + 1.5, tileUnitPx - 3, tileUnitPx - 3);
+          ctx.fillStyle = '#DE2626';
+          ctx.fillRect(tx + 5, ty + 5, 6, 6);
+        } else {
+          ctx.fillStyle = alt ? '#0d0d11' : '#09090d';
+          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+          ctx.strokeStyle = '#18181f';
+          ctx.lineWidth = 0.75;
+          ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
+          if (((c * 5 + r * 11) % 13) === 0) {
+            ctx.fillStyle = '#1e1e26';
+            ctx.fillRect(tx + 3, ty + 4, 5, 2);
+          }
         }
       } else {
-        // 8x8 Overworld Grid — Sector 0x38 (Bottom-Left: c 0..31, r 224..255) renders 4 BEJSON 105a chunks
-        const s38 = getOverworldSector38Tile(c, r);
-        if (s38) {
-          const tileColors = {
-            1: '#52525b', 4: '#1d4ed8', 5: '#3f3f46', 7: '#991b1b', 8: '#f59e0b',
-            10: '#1e3a24', 11: '#14532d', 12: '#78350f', 14: '#1e1b4b', 15: '#166534',
-            16: '#064e3b', 17: '#15803d', 19: '#eab308',
-            20: '#3f3f46', 21: '#52525b', 22: '#DE2626', 23: '#27272a'
-          };
-          ctx.fillStyle = tileColors[s38.ground] || '#1e3a24';
-          ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-          if (s38.ground === 20 || s38.ground === 21) {
-            ctx.strokeStyle = '#18181b';
+        // [HOME WORLD] Corrupted Hyrule (Dark World) — 8x8 Overworld Grid (64 Sectors)
+        const altGrass = (r + c) % 2 === 0;
+        const owTile = bejsonGaming.getOverworldTile(c, r, currentLevelSlug);
+        if (owTile) {
+          const g = owTile.ground;
+          const tileHash = (c * 31 + r * 17) & 15;
+          if (g === 1) {
+            ctx.fillStyle = altGrass ? '#2b2830' : '#232028';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#383440';
+            ctx.fillRect(tx + 1, ty + 1, tileUnitPx - 2, 1);
+            ctx.strokeStyle = '#141218';
+            ctx.lineWidth = 0.75;
+            ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
+            if (tileHash === 3) {
+              ctx.fillStyle = 'rgba(222, 38, 38, 0.28)';
+              ctx.fillRect(tx + 5, ty + 9, 5, 1);
+            }
+          } else if (g === 2) {
+            ctx.fillStyle = altGrass ? '#2c201c' : '#241a17';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            if (tileHash % 3 === 0) {
+              ctx.fillStyle = '#3c2b26';
+              ctx.fillRect(tx + 3, ty + 4, 3, 2);
+              ctx.fillRect(tx + 10, ty + 11, 2, 2);
+            } else if (tileHash % 5 === 0) {
+              ctx.fillStyle = '#18100e';
+              ctx.fillRect(tx + 6, ty + 8, 3, 2);
+            }
+          } else if (g === 3) {
+            const isMarsh = owTile.biomeSlug === 'weeping_marsh';
+            ctx.fillStyle = isMarsh ? '#1c1522' : '#240d14';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = isMarsh ? '#2c1e34' : '#3d121f';
+            ctx.globalAlpha = 0.65;
+            ctx.fillRect(tx + 1, ty + 1, tileUnitPx - 2, tileUnitPx - 2);
+            ctx.globalAlpha = 1;
+            const glint = (Math.floor(tickCount / 24) + c + r) % 4;
+            ctx.fillStyle = isMarsh ? '#a78bfa' : '#f87171';
+            ctx.globalAlpha = 0.45;
+            ctx.fillRect(tx + 2 + glint * 2, ty + 6, 4, 1);
+            ctx.globalAlpha = 1;
+          } else if (g === 4) {
+            const isMarsh = owTile.biomeSlug === 'weeping_marsh';
+            ctx.fillStyle = isMarsh ? '#120c18' : '#18070d';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = isMarsh ? '#1f1428' : '#2b0b15';
+            ctx.fillRect(tx, ty + 1, tileUnitPx, tileUnitPx - 2);
+            const waveShift = (Math.floor(tickCount / 18) + c + r) % 4;
+            ctx.fillStyle = isMarsh ? '#7c3aed' : '#DE2626';
+            ctx.globalAlpha = 0.55;
+            ctx.fillRect(tx + 2 + waveShift * 2, ty + 4, 5, 1.5);
+            ctx.fillRect(tx + ((10 - waveShift * 2) % 10), ty + 11, 5, 1.5);
+            ctx.globalAlpha = 1;
+          } else if (g === 5) {
+            ctx.fillStyle = '#2d2a33';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#403c48';
+            ctx.fillRect(tx + 1, ty + 1, tileUnitPx - 2, 3);
+            ctx.fillStyle = '#1f1c24';
+            ctx.fillRect(tx, ty + 7, tileUnitPx, 1);
+            ctx.fillRect(tx, ty + 14, tileUnitPx, 2);
+            ctx.strokeStyle = '#09090b';
             ctx.lineWidth = 1;
             ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
-          } else if (s38.ground === 22) {
+          } else if (g === 6) {
+            ctx.fillStyle = '#1f1510';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#33221a';
+            ctx.fillRect(tx + 1, ty + 1, tileUnitPx - 2, 4);
+            ctx.fillRect(tx + 1, ty + 6, tileUnitPx - 2, 4);
+            ctx.fillRect(tx + 1, ty + 11, tileUnitPx - 2, 4);
+            ctx.fillStyle = '#120b08';
+            ctx.fillRect(tx, ty + 5, tileUnitPx, 1);
+            ctx.fillRect(tx, ty + 10, tileUnitPx, 1);
+            ctx.fillRect(tx, ty + 15, tileUnitPx, 1);
+            ctx.fillStyle = '#71717a';
+            ctx.fillRect(tx + 2, ty + 2, 1, 1);
+            ctx.fillRect(tx + 13, ty + 7, 1, 1);
+            ctx.fillRect(tx + 2, ty + 12, 1, 1);
+          } else if (g === 7) {
+            ctx.fillStyle = '#5c1111';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx + 2, ty, tileUnitPx - 4, tileUnitPx);
+            ctx.fillStyle = '#f59e0b';
+            ctx.fillRect(tx + 1, ty, 1, tileUnitPx);
+            ctx.fillRect(tx + tileUnitPx - 2, ty, 1, tileUnitPx);
+          } else if (g === 9) {
+            ctx.fillStyle = altGrass ? '#15121a' : '#100e14';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#241f2c';
+            ctx.fillRect(tx + 1, ty + 1, tileUnitPx - 2, 1);
+            ctx.strokeStyle = '#070609';
+            ctx.lineWidth = 0.8;
+            ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
+            if (tileHash === 0) {
+              ctx.fillStyle = 'rgba(222, 38, 38, 0.45)';
+              ctx.fillRect(tx + 6, ty + 7, 4, 1);
+            }
+          } else if (g === 11) {
+            ctx.fillStyle = altGrass ? '#14121b' : '#100e16';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            if (tileHash % 4 === 0) {
+              ctx.fillStyle = '#251a28';
+              ctx.fillRect(tx + 3, ty + 5, 3, 2);
+              ctx.fillRect(tx + 9, ty + 11, 2, 2);
+            }
+          } else if (g === 12) {
+            ctx.fillStyle = altGrass ? '#1d1820' : '#17131a';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            if (tileHash % 3 === 0) {
+              ctx.fillStyle = '#2f2432';
+              ctx.fillRect(tx + 4, ty + 4, 2, 3);
+              ctx.fillRect(tx + 10, ty + 10, 2, 2);
+            }
+            if (tileHash === 7) {
+              ctx.fillStyle = '#991b1b';
+              ctx.fillRect(tx + 7, ty + 6, 2, 2);
+            }
+          } else if (g === 13) {
+            ctx.fillStyle = altGrass ? '#17141d' : '#121017';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            if (tileHash % 3 === 0) {
+              ctx.fillStyle = '#271a2b';
+              ctx.fillRect(tx + 2, ty + 7, 4, 2);
+            } else if (tileHash % 5 === 0) {
+              ctx.fillStyle = '#0a080e';
+              ctx.fillRect(tx + 8, ty + 4, 4, 3);
+            }
+          } else if (g === 14) {
+            ctx.fillStyle = altGrass ? '#1e1b20' : '#18151a';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            if (tileHash % 3 === 0) {
+              ctx.fillStyle = '#302a33';
+              ctx.fillRect(tx + 4, ty + 5, 2, 1);
+              ctx.fillRect(tx + 11, ty + 12, 2, 1);
+            }
+            if (tileHash === 2) {
+              ctx.fillStyle = '#71717a';
+              ctx.fillRect(tx + 9, ty + 6, 1, 1);
+            }
+          } else if (g === 17) {
+            ctx.fillStyle = '#110f14';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#231e28';
+            ctx.fillRect(tx, ty, tileUnitPx, 4);
+            ctx.fillStyle = '#332c3a';
+            ctx.fillRect(tx + 1, ty + 4, 6, 5);
+            ctx.fillRect(tx + 8, ty + 4, 7, 6);
+            ctx.fillStyle = '#1e1922';
+            ctx.fillRect(tx + 2, ty + 10, 12, 5);
+            ctx.fillStyle = '#070609';
+            ctx.fillRect(tx, ty + 14, tileUnitPx, 2);
+            ctx.fillRect(tx + 7, ty + 4, 1, 10);
+          } else if (g === 18) {
+            ctx.fillStyle = '#07050c';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#110a18';
+            ctx.fillRect(tx, ty + 2, tileUnitPx, tileUnitPx - 4);
+            const surfShift = (Math.floor(tickCount / 16) + c * 2 + r) % 6;
+            if ((c + r) % 2 === 0) {
+              ctx.fillStyle = 'rgba(222, 38, 38, 0.35)';
+              ctx.fillRect(tx + surfShift * 2, ty + 5, 5, 1.5);
+            }
+            if (tileHash % 4 === 0) {
+              ctx.fillStyle = 'rgba(228, 228, 231, 0.25)';
+              ctx.fillRect(tx + ((11 - surfShift) % 11), ty + 11, 4, 1);
+            }
+          } else if (g === 20) {
+            ctx.fillStyle = '#1f1d26';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#2e2a36';
+            ctx.fillRect(tx + 1, ty + 1, 6, 6);
+            ctx.fillRect(tx + 9, ty + 1, 6, 6);
+            ctx.fillRect(tx + 1, ty + 9, 10, 6);
+            ctx.fillRect(tx + 13, ty + 9, 2, 6);
+            ctx.fillStyle = '#474152';
+            ctx.fillRect(tx + 1, ty + 1, 6, 1);
+            ctx.fillRect(tx + 9, ty + 1, 6, 1);
+            ctx.fillRect(tx + 1, ty + 9, 10, 1);
             ctx.fillStyle = '#09090b';
-            ctx.fillRect(tx + 3, ty + 2, tileUnitPx - 6, tileUnitPx - 4);
+            ctx.fillRect(tx, ty + 7, tileUnitPx, 1);
+            ctx.fillRect(tx, ty + 15, tileUnitPx, 1);
+            ctx.fillRect(tx + 7, ty, 1, 8);
+            ctx.fillRect(tx + 11, ty + 8, 1, 8);
+          } else if (g === 21) {
+            ctx.fillStyle = '#0c0b10';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#2d2a36';
+            ctx.fillRect(tx + 1, ty + 1, 6, 9);
+            ctx.fillRect(tx + 9, ty + 1, 6, 9);
+            ctx.fillStyle = '#524c5e';
+            ctx.fillRect(tx + 1, ty + 1, 6, 2);
+            ctx.fillRect(tx + 9, ty + 1, 6, 2);
+            ctx.fillStyle = '#1e1b24';
+            ctx.fillRect(tx, ty + 10, tileUnitPx, 6);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx, ty + 12, tileUnitPx, 2);
+          } else if (g === 22) {
+            ctx.fillStyle = '#0c0b10';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            if (owTile.solid) {
+              ctx.fillStyle = '#2a0f12';
+              ctx.fillRect(tx + 1, ty + 2, tileUnitPx - 2, tileUnitPx - 2);
+              ctx.fillStyle = '#140709';
+              ctx.fillRect(tx + 5, ty + 2, 1, tileUnitPx - 2);
+              ctx.fillRect(tx + 10, ty + 2, 1, tileUnitPx - 2);
+              ctx.fillStyle = '#52525b';
+              ctx.fillRect(tx + 1, ty + 6, tileUnitPx - 2, 2);
+              ctx.fillRect(tx + 1, ty + 12, tileUnitPx - 2, 2);
+              ctx.fillStyle = '#DE2626';
+              ctx.fillRect(tx, ty, tileUnitPx, 2);
+            } else {
+              ctx.fillStyle = '#050507';
+              ctx.fillRect(tx + 1, ty, tileUnitPx - 2, tileUnitPx);
+              ctx.fillStyle = '#991b1b';
+              ctx.fillRect(tx + 3, ty + 5, tileUnitPx - 6, tileUnitPx - 5);
+              ctx.fillStyle = '#DE2626';
+              ctx.fillRect(tx + 5, ty + 8, tileUnitPx - 10, 4);
+            }
+          } else if (g === 23) {
+            ctx.fillStyle = '#110d1a';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#1e172c';
+            ctx.fillRect(tx + 1, ty + 1, tileUnitPx - 2, 5);
+            ctx.fillRect(tx + 1, ty + 8, tileUnitPx - 2, 5);
+            ctx.fillStyle = '#07050c';
+            ctx.fillRect(tx, ty + 6, tileUnitPx, 1);
+            ctx.fillRect(tx, ty + 14, tileUnitPx, 2);
+          } else if (g === 24) {
+            ctx.fillStyle = '#1d1b22';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#322d3a';
+            ctx.fillRect(tx + 1, ty + 1, 7, 6);
+            ctx.fillRect(tx + 10, ty + 2, 5, 5);
+            ctx.fillRect(tx + 1, ty + 9, 5, 6);
+            ctx.fillRect(tx + 8, ty + 9, 7, 5);
+            ctx.fillStyle = '#5c141c';
+            ctx.fillRect(tx + 2, ty + 1, 4, 2);
+            ctx.fillRect(tx + 9, ty + 8, 5, 2);
+            ctx.fillStyle = '#0c0b10';
+            ctx.fillRect(tx, ty + 7, tileUnitPx, 1);
+            ctx.fillRect(tx, ty + 15, tileUnitPx, 1);
+          } else if (g === 25) {
+            ctx.fillStyle = altGrass ? '#24212b' : '#1d1a24';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.strokeStyle = '#121018';
+            ctx.lineWidth = 0.8;
+            ctx.strokeRect(tx + 1.5, ty + 1.5, tileUnitPx - 3, tileUnitPx - 3);
+            if (tileHash % 3 === 0) {
+              ctx.fillStyle = '#6b141c';
+              ctx.fillRect(tx + 2, ty + 12, 3, 2);
+            }
+          } else if (g === 26) {
+            ctx.fillStyle = altGrass ? '#171219' : '#120e14';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            if (tileHash % 3 === 0) {
+              ctx.fillStyle = '#451218';
+              ctx.fillRect(tx + 3, ty + 5, 4, 2);
+              ctx.fillRect(tx + 9, ty + 11, 3, 2);
+            }
+            if (tileHash === 4) {
+              ctx.fillStyle = '#DE2626';
+              ctx.fillRect(tx + 7, ty + 7, 2, 1);
+            }
+          } else if (g === 27) {
+            ctx.fillStyle = altGrass ? '#19141d' : '#141018';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx + 3, ty + 4, 2, 2);
+            ctx.fillRect(tx + 11, ty + 10, 2, 2);
+            ctx.fillStyle = '#d4d4d8';
+            ctx.fillRect(tx + 9, ty + 4, 2, 2);
+            if (tileHash % 2 === 0) {
+              ctx.fillStyle = '#4c1d24';
+              ctx.fillRect(tx + 4, ty + 6, 1, 3);
+            }
+          } else {
+            ctx.fillStyle = altGrass ? '#16121b' : '#120f17';
+            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
+            if ((c * 7 + r * 13) % 5 === 0) {
+              ctx.fillStyle = '#241a29';
+              ctx.fillRect(tx + 4, ty + 6, 2, 2);
+              ctx.fillRect(tx + 10, ty + 11, 2, 2);
+            }
+            if ((c * 11 + r * 19) % 19 === 0) {
+              ctx.fillStyle = 'rgba(222, 38, 38, 0.32)';
+              ctx.fillRect(tx + 7, ty + 8, 2, 1);
+            }
           }
-          if (s38.decor > 0) {
-            ctx.fillStyle = tileColors[s38.decor] || '#166534';
-            ctx.fillRect(tx + 3, ty + 3, tileUnitPx - 6, tileUnitPx - 6);
+
+          // Overworld Decor Overlays
+          const dec = owTile.decor;
+          if (dec === 8) {
+            ctx.fillStyle = '#0c0b10';
+            ctx.fillRect(tx + 3, ty + 9, 10, 6);
+            ctx.fillStyle = '#3f3f46';
+            ctx.fillRect(tx + 2, ty + 7, 12, 3);
+            const flicker = (tickCount + c * 3) % 10 < 5;
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx + 4, ty + (flicker ? 2 : 3), 8, 5);
+            ctx.fillStyle = '#f97316';
+            ctx.fillRect(tx + 5, ty + (flicker ? 3 : 2), 6, 4);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(tx + 7, ty + 4, 2, 3);
+          } else if (dec === 16) {
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fillRect(tx + 2, ty + 13, 12, 3);
+            ctx.fillStyle = '#231618';
+            ctx.fillRect(tx + 6, ty + 11, 4, 5);
+            ctx.fillStyle = '#14101a';
+            ctx.fillRect(tx + 2, ty + 8, 12, 5);
+            ctx.fillStyle = '#231828';
+            ctx.fillRect(tx + 3, ty + 4, 10, 5);
+            ctx.fillStyle = '#381e2c';
+            ctx.fillRect(tx + 5, ty + 1, 6, 4);
+          } else if (dec === 39) {
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fillRect(tx + 2, ty + 13, 12, 3);
+            ctx.fillStyle = '#1f0e10';
+            ctx.fillRect(tx + 6, ty + 11, 4, 5);
+            ctx.fillStyle = '#160d14';
+            ctx.fillRect(tx + 2, ty + 8, 12, 5);
+            ctx.fillStyle = '#451218';
+            ctx.fillRect(tx + 3, ty + 4, 10, 5);
+            ctx.fillStyle = '#991b1b';
+            ctx.fillRect(tx + 5, ty + 1, 6, 4);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx + 7, ty + 1, 2, 2);
+          } else if (dec === 15) {
+            ctx.fillStyle = '#140f16';
+            ctx.fillRect(tx + 2, ty + 3, 12, 11);
+            ctx.fillStyle = '#291a26';
+            ctx.fillRect(tx + 3, ty + 2, 10, 9);
+            ctx.fillStyle = '#7f1d1d';
+            ctx.fillRect(tx + 5, ty + 4, 3, 2);
+            ctx.fillRect(tx + 9, ty + 6, 2, 2);
+          } else if (dec === 19) {
+            ctx.fillStyle = '#7f1d1d';
+            ctx.fillRect(tx + 5, ty + 5, 6, 6);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx + 6, ty + 4, 4, 8);
+            ctx.fillRect(tx + 4, ty + 6, 8, 4);
+            ctx.fillStyle = '#f59e0b';
+            ctx.fillRect(tx + 7, ty + 7, 2, 2);
+          } else if (dec === 28) {
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fillRect(tx + 3, ty + 13, 10, 2);
+            ctx.fillStyle = '#1f1d24';
+            ctx.fillRect(tx + 6, ty + 5, 4, 10);
+            ctx.fillStyle = '#332f3a';
+            ctx.fillRect(tx + 3, ty + 3, 4, 2);
+            ctx.fillRect(tx + 9, ty + 2, 5, 2);
+            ctx.fillRect(tx + 2, ty + 6, 4, 2);
+            ctx.fillRect(tx + 10, ty + 6, 3, 2);
+          } else if (dec === 29) {
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fillRect(tx + 3, ty + 13, 10, 3);
+            ctx.fillStyle = '#322f3a';
+            ctx.fillRect(tx + 4, ty + 3, 8, 12);
+            ctx.fillStyle = '#474252';
+            ctx.fillRect(tx + 3, ty + 2, 10, 3);
+            ctx.fillRect(tx + 3, ty + 12, 10, 3);
+            ctx.fillStyle = '#7f1d1d';
+            ctx.fillRect(tx + 5, ty + 5, 3, 4);
+          } else if (dec === 30) {
+            ctx.fillStyle = '#170f14';
+            ctx.fillRect(tx + 1, ty + 3, 14, 11);
+            ctx.fillStyle = '#331c24';
+            ctx.fillRect(tx + 2, ty + 4, 12, 8);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx + 4, ty + 5, 2, 2);
+            ctx.fillRect(tx + 10, ty + 8, 2, 2);
+            ctx.fillRect(tx + 7, ty + 10, 1, 1);
+          } else if (dec === 31) {
+            const sway = Math.floor((tickCount + c * 9) / 28) % 2;
+            ctx.fillStyle = '#3f2e3b';
+            ctx.fillRect(tx + 3 + sway, ty + 5, 1, 9);
+            ctx.fillRect(tx + 8, ty + 4, 1, 10);
+            ctx.fillRect(tx + 12 - sway, ty + 6, 1, 8);
+            ctx.fillStyle = '#7f1d1d';
+            ctx.fillRect(tx + 3 + sway, ty + 4, 2, 3);
+            ctx.fillRect(tx + 12 - sway, ty + 5, 2, 3);
+          } else if (dec === 32) {
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fillRect(tx + 2, ty + 12, 12, 3);
+            ctx.fillStyle = '#27242e';
+            ctx.fillRect(tx + 2, ty + 5, 12, 9);
+            ctx.fillStyle = '#3c3745';
+            ctx.fillRect(tx + 3, ty + 4, 9, 6);
+            ctx.fillStyle = '#524b5e';
+            ctx.fillRect(tx + 4, ty + 4, 4, 2);
+          } else if (dec === 33) {
+            ctx.fillStyle = '#18181b';
+            ctx.fillRect(tx + 7, ty + 5, 2, 10);
+            ctx.fillRect(tx + 5, ty + 13, 6, 2);
+            ctx.fillRect(tx + 5, ty + 3, 6, 2);
+            const flick = (tickCount + c * 5 + r * 3) % 12 < 6;
+            ctx.fillStyle = 'rgba(222, 38, 38, 0.34)';
+            ctx.beginPath();
+            ctx.arc(tx + 8, ty + 5, flick ? 12 : 10, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx + 6, ty + 4, 4, 4);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(tx + 7, ty + 5, 2, 2);
+          } else if (dec === 34) {
+            ctx.fillStyle = 'rgba(0,0,0,0.45)';
+            ctx.fillRect(tx + 3, ty + 13, 10, 3);
+            ctx.fillStyle = '#1f1d24';
+            ctx.fillRect(tx + 4, ty + 2, 8, 12);
+            ctx.fillStyle = '#3f3a47';
+            ctx.fillRect(tx + 5, ty + 1, 6, 2);
+            const pulse = Math.sin(tickCount * 0.08 + c) > 0;
+            ctx.fillStyle = pulse ? '#DE2626' : '#991b1b';
+            ctx.fillRect(tx + 7, ty + 4, 2, 7);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(tx + 7, ty + 5, 2, 2);
+          } else if (dec === 35) {
+            ctx.fillStyle = '#24140e';
+            ctx.fillRect(tx + 2, ty + 4, 3, 11);
+            ctx.fillRect(tx + 11, ty + 4, 3, 11);
+            ctx.fillStyle = '#3d2219';
+            ctx.fillRect(tx, ty + 6, tileUnitPx, 2);
+            ctx.fillRect(tx, ty + 11, tileUnitPx, 2);
+            ctx.fillStyle = '#71717a';
+            ctx.fillRect(tx + 3, ty + 6, 1, 2);
+            ctx.fillRect(tx + 12, ty + 11, 1, 2);
+          } else if (dec === 36) {
+            const bob = Math.floor((tickCount + c * 11) / 30) % 2;
+            ctx.fillStyle = '#271e2b';
+            ctx.fillRect(tx + 3, ty + 5 + bob, 6, 5);
+            ctx.fillRect(tx + 9, ty + 9 - bob, 5, 4);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx + 5, ty + 6 + bob, 2, 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(tx + 11, ty + 10 - bob, 1, 1);
+          } else if (dec === 37) {
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.fillRect(tx + 3, ty + 12, 10, 3);
+            ctx.fillStyle = '#34313c';
+            ctx.fillRect(tx + 4, ty + 4, 8, 9);
+            ctx.fillStyle = '#4e4959';
+            ctx.fillRect(tx + 5, ty + 3, 6, 2);
+            ctx.fillStyle = '#18181b';
+            ctx.fillRect(tx + 6, ty + 6, 4, 1);
+            ctx.fillRect(tx + 6, ty + 9, 3, 1);
+          } else if (dec === 38) {
+            ctx.fillStyle = '#26140e';
+            ctx.fillRect(tx + 7, ty + 6, 2, 9);
+            ctx.fillStyle = '#3f2218';
+            ctx.fillRect(tx + 2, ty + 3, 12, 5);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(tx + 4, ty + 5, 8, 1);
+          } else if (dec === 40) {
+            ctx.fillStyle = 'rgba(222,38,38,0.22)';
+            ctx.fillRect(tx + 1, ty + 12, 14, 3);
+            ctx.fillStyle = '#100e14';
+            ctx.fillRect(tx + 2, ty + 4, 12, 10);
+            ctx.fillStyle = '#1e1a24';
+            ctx.fillRect(tx + 4, ty + 1, 8, 11);
+            ctx.fillStyle = '#3b3446';
+            ctx.fillRect(tx + 5, ty + 2, 3, 4);
           }
         } else {
-          const altGrass = (r + c) % 2 === 0;
-          ctx.fillStyle = altGrass ? '#1e3a24' : '#19311e';
+          ctx.fillStyle = altGrass ? '#141019' : '#100d15';
           ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-        }
-
-        // 512px Sector Boundary Grid Marker (every 32 metatiles)
-        if (c % 32 === 0 || r % 32 === 0) {
-          ctx.strokeStyle = 'rgba(52, 211, 153, 0.22)';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
+          if (((c * 13 + r * 17) % 17) === 0) {
+            ctx.fillStyle = '#1f1724';
+            ctx.fillRect(tx + 5, ty + 7, 3, 2);
+          }
+          if (c % 32 === 0 || r % 32 === 0) {
+            ctx.strokeStyle = 'rgba(222, 38, 38, 0.16)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
+          }
         }
       }
     }
   }
 
-  // Render Shadow Cave Home Base Altar or Overworld Sector 0x1B Threshold Entrance
+  // Render Shadow Cave / Ganon's Tower / Overworld Architectural SVG Floor Decals (React 1:1 Parity)
   if (isShadowCave) {
-    ctx.fillStyle = '#18181b';
-    ctx.fillRect(256 - 32, 112, 64, 32);
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(256 - 32, 112, 64, 32);
-    ctx.fillStyle = '#DE2626';
-    ctx.font = 'bold 8px monospace';
-    ctx.fillText('SHADOW CAVE', 256 - 26, 126);
-    ctx.fillStyle = '#a1a1aa';
-    ctx.font = '7px monospace';
-    ctx.fillText('HOME BASE · 0x00', 256 - 30, 138);
-    // South Exit Threshold Mat
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(256 - 16, 480, 32, 12);
-  } else if (currentLevelSlug === 'overworld_grid') {
-    const caveX = 112 * tileUnitPx;
-    const caveY = 112 * tileUnitPx;
-    ctx.fillStyle = '#27272a';
-    ctx.fillRect(caveX - 32, caveY - 28, 64, 40);
-    ctx.strokeStyle = '#52525b';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(caveX - 32, caveY - 28, 64, 40);
-    ctx.fillStyle = '#09090b';
-    ctx.fillRect(caveX - 14, caveY - 8, 28, 22);
+    const ppuState = cutsceneVM.ppu;
+    const inCutsceneSigil = cutsceneVM.isCutsceneActive() && ppuState.floorSigilStyle === 'PENTAGRAM';
+    const sigilGlow = inCutsceneSigil ? ppuState.floorSigilGlow : 0.88;
+    const sigilCandles = inCutsceneSigil ? ppuState.floorSigilLitCandles : 5;
+    for (const obj of shadowCaveWorldObjs) {
+      if (obj.slug === 'svg_small_pentagram' || obj.slug === 'svg_crimson_banner' || obj.slug === 'svg_bone_chains') {
+        const img = bejsonGaming.getSvgSpriteImage(obj.slug);
+        const ox = obj.tileX * tileUnitPx + 8;
+        const oy = obj.tileY * tileUnitPx + 8;
+        if (img) {
+          const w = img.naturalWidth || 32;
+          const h = img.naturalHeight || 32;
+          ctx.save();
+          if (obj.slug === 'svg_small_pentagram') {
+            ctx.globalAlpha = Math.max(0.25, sigilGlow * 0.9);
+          }
+          ctx.drawImage(img, Math.round(ox - w / 2), Math.round(oy - h / 2), w, h);
+          ctx.restore();
+        }
+      }
+    }
+    const bigPentSvg = bejsonGaming.getSvgSpriteImage('svg_ritual_pentagram');
+    if (bigPentSvg && sigilGlow > 0.05) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(0.85, sigilGlow * 0.78);
+      ctx.drawImage(bigPentSvg, 256 - 64, 256 - 64, 128, 128);
+      ctx.restore();
+    }
+    cutsceneVM.renderFloorPentagram(ctx, 256, 256, 62, sigilGlow, sigilCandles, '#DE2626', tickCount);
+  } else if (isGanonsTower) {
+    for (const obj of ganonsTowerWorldObjs) {
+      if (obj.slug === 'svg_crimson_banner' || obj.slug === 'svg_bone_chains') {
+        const img = bejsonGaming.getSvgSpriteImage(obj.slug);
+        const ox = obj.tileX * tileUnitPx + 8;
+        const oy = obj.tileY * tileUnitPx + 8;
+        if (img) {
+          const w = img.naturalWidth || 24;
+          const h = img.naturalHeight || 36;
+          ctx.drawImage(img, Math.round(ox - w / 2), Math.round(oy - h / 2), w, h);
+        }
+      }
+    }
+    const nexusX = 256;
+    const nexusY = 280;
+    const pulse = 0.55 + 0.45 * Math.sin(tickCount * 0.06);
+    const pedestals = [
+      { x: 184, y: 232 },
+      { x: 328, y: 232 },
+      { x: 184, y: 328 },
+      { x: 328, y: 328 }
+    ];
+    ctx.save();
+    for (const ped of pedestals) {
+      ctx.strokeStyle = `rgba(222, 38, 38, ${(0.28 + pulse * 0.25).toFixed(2)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(nexusX, nexusY);
+      ctx.lineTo(ped.x, ped.y);
+      ctx.stroke();
+    }
+    const riftGrad = ctx.createRadialGradient(nexusX, nexusY, 4, nexusX, nexusY, 46);
+    riftGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.35 + pulse * 0.25).toFixed(2)})`);
+    riftGrad.addColorStop(0.28, `rgba(245, 158, 11, ${(0.45 + pulse * 0.25).toFixed(2)})`);
+    riftGrad.addColorStop(0.62, `rgba(222, 38, 38, ${(0.38 + pulse * 0.25).toFixed(2)})`);
+    riftGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = riftGrad;
+    ctx.beginPath();
+    ctx.arc(nexusX, nexusY, 46, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = `rgba(222, 38, 38, ${(0.6 + pulse * 0.3).toFixed(2)})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(nexusX, nexusY, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(245, 158, 11, ${(0.5 + pulse * 0.35).toFixed(2)})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(nexusX, nexusY, 22, tickCount * 0.03, tickCount * 0.03 + Math.PI * 1.45);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.beginPath();
+    ctx.arc(nexusX, nexusY, 10, -tickCount * 0.05, -tickCount * 0.05 + Math.PI * 1.2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (isOverworld) {
+    const caveX = 112 * tileUnitPx + 8;
+    const caveY = 112 * tileUnitPx + 8;
+    const caveSvg = bejsonGaming.getSvgSpriteImage('svg_ow_cave_arch');
+    if (caveSvg) {
+      ctx.drawImage(caveSvg, Math.round(caveX - 36), Math.round(caveY - 38), 72, 52);
+    } else {
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(caveX - 32, caveY - 28, 64, 40);
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(caveX - 14, caveY - 8, 28, 22);
+    }
+
+    const twrX = 144 * tileUnitPx + 8;
+    const twrY = 111 * tileUnitPx + 8;
+    if (twrX > camX - 96 && twrX < camX + viewportWorldW + 96 && twrY > camY - 110 && twrY < camY + viewportWorldH + 96) {
+      const towerSvg = bejsonGaming.getSvgSpriteImage('svg_ganons_tower_gate');
+      if (towerSvg) {
+        ctx.drawImage(towerSvg, Math.round(twrX - 56), Math.round(twrY - 76), 112, 96);
+      } else {
+        ctx.fillStyle = '#09090b';
+        ctx.fillRect(twrX - 44, twrY - 64, 88, 76);
+        ctx.strokeStyle = '#DE2626';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(twrX - 44, twrY - 64, 88, 76);
+      }
+      const portalPulse = 0.5 + 0.5 * Math.sin(tickCount * 0.08);
+      ctx.save();
+      const pGrad = ctx.createRadialGradient(twrX, twrY + 12, 2, twrX, twrY + 12, 24);
+      pGrad.addColorStop(0, `rgba(255, 255, 255, ${(0.35 + portalPulse * 0.3).toFixed(2)})`);
+      pGrad.addColorStop(0.5, `rgba(222, 38, 38, ${(0.45 + portalPulse * 0.3).toFixed(2)})`);
+      pGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(twrX, twrY + 12, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // 2. CONSTRUCT 2.5D Y-SORTED DRAW QUEUE (TOP-TO-BOTTOM DEPTH SORTING)
   const renderQueue = [];
+
+  if (isShadowCave) {
+    let lightIdx = 0;
+    for (const obj of shadowCaveWorldObjs) {
+      if (
+        obj.slug === 'svg_small_pentagram' ||
+        obj.slug === 'svg_crimson_banner' ||
+        obj.slug === 'svg_bone_chains' ||
+        obj.slug === 'svg_dark_mirror_portal'
+      ) {
+        continue;
+      }
+      const ox = obj.tileX * tileUnitPx + 8;
+      const oy = obj.tileY * tileUnitPx + 8;
+      const isLight = obj.category === 'LIGHT_SOURCE';
+      renderQueue.push({
+        sortY: oy + 6,
+        type: 'prop',
+        data: {
+          id: obj.uuid,
+          x: ox,
+          y: oy,
+          type: 'svg_lair_prop',
+          svgSlug: obj.slug,
+          isLight,
+          lightIndex: isLight ? lightIdx++ : -1,
+          destroyed: false
+        }
+      });
+    }
+  } else if (isGanonsTower) {
+    let towerLightIdx = 0;
+    for (const obj of ganonsTowerWorldObjs) {
+      if (
+        obj.slug === 'svg_crimson_banner' ||
+        obj.slug === 'svg_bone_chains' ||
+        obj.slug === 'svg_dark_mirror_portal'
+      ) {
+        continue;
+      }
+      const ox = obj.slug === 'svg_ganon_throne' ? 256 : obj.tileX * tileUnitPx + 8;
+      const oy = obj.tileY * tileUnitPx + 8;
+      const isLight = obj.category === 'LIGHT_SOURCE';
+      renderQueue.push({
+        sortY: obj.slug === 'svg_ganon_throne' ? oy + 4 : oy + 6,
+        type: 'prop',
+        data: {
+          id: obj.uuid,
+          x: ox,
+          y: oy,
+          type: 'svg_lair_prop',
+          svgSlug: obj.slug,
+          isLight,
+          lightIndex: isLight ? towerLightIdx++ : -1,
+          destroyed: false
+        }
+      });
+    }
+    renderQueue.push({ sortY: 124, type: 'ganon', data: { x: 256, y: 112 } });
+  } else if (isOverworld) {
+    let owLightIdx = 0;
+    for (const obj of overworldWorldObjs) {
+      if (
+        obj.slug === 'svg_ow_cave_arch' ||
+        obj.slug === 'svg_ow_ruin_archway' ||
+        obj.slug === 'svg_ganons_tower_gate'
+      ) {
+        continue;
+      }
+      const ox = obj.tileX * tileUnitPx + 8;
+      const oy = obj.tileY * tileUnitPx + 8;
+      if (ox < camX - 64 || ox > camX + viewportWorldW + 64 || oy < camY - 64 || oy > camY + viewportWorldH + 64) {
+        continue;
+      }
+      const isLight = obj.category === 'LIGHT_SOURCE';
+      renderQueue.push({
+        sortY: oy + 6,
+        type: 'prop',
+        data: {
+          id: obj.uuid,
+          x: ox,
+          y: oy,
+          type: 'svg_lair_prop',
+          svgSlug: obj.slug,
+          isLight,
+          lightIndex: isLight ? owLightIdx++ : -1,
+          destroyed: false
+        }
+      });
+    }
+  }
 
   props.forEach(pr => {
     if (!pr.destroyed) renderQueue.push({ sortY: pr.y + 6, type: 'prop', data: pr });
@@ -2030,16 +3194,56 @@ function render() {
     renderQueue.push({ sortY: b.y, type: 'boomerang', data: b });
   });
 
-  renderQueue.push({ sortY: 150, type: 'ganon', data: null });
+  cutsceneVM.getCutsceneActors().forEach(act => {
+    renderQueue.push({ sortY: act.y + 10, type: 'cutscene_actor', data: act });
+  });
   renderQueue.push({ sortY: py + 8, type: 'player', data: null });
 
   renderQueue.sort((a, b) => a.sortY - b.sortY);
 
   // 3. EXECUTE Y-SORTED DRAW PASS
   renderQueue.forEach(item => {
+    if (item.type === 'cutscene_actor') {
+      drawCutsceneActor(item.data, tickCount);
+      return;
+    }
     if (item.type === 'prop') {
       const pr = item.data;
-      if (pr.type === 'pedestal') {
+      if (pr.x < camX - 64 || pr.x > camX + viewportWorldW + 64 || pr.y < camY - 64 || pr.y > camY + viewportWorldH + 64) return;
+      if (pr.type === 'svg_lair_prop') {
+        const img = bejsonGaming.getSvgSpriteImage(pr.svgSlug);
+        if (img) {
+          const w = img.naturalWidth || 32;
+          const h = img.naturalHeight || 32;
+          ctx.drawImage(img, Math.round(pr.x - w / 2), Math.round(pr.y - h + 10), w, h);
+        }
+        if (pr.isLight) {
+          const flick = ((tickCount + pr.lightIndex * 7) % 10) < 5;
+          const fy =
+            pr.svgSlug === 'svg_ow_harbor_beacon'
+              ? pr.y - 34
+              : pr.svgSlug === 'svg_crimson_candelabra'
+              ? pr.y - 26
+              : pr.svgSlug === 'svg_candle_cluster'
+              ? pr.y - 10
+              : pr.y - 16;
+          const haloR = pr.svgSlug === 'svg_ow_harbor_beacon' ? 28 : 18;
+          ctx.save();
+          const g = ctx.createRadialGradient(pr.x, fy, 1, pr.x, fy, haloR);
+          g.addColorStop(0, 'rgba(255, 255, 255, 0.45)');
+          g.addColorStop(0.45, 'rgba(222, 38, 38, 0.30)');
+          g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(pr.x, fy, haloR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#DE2626';
+          ctx.fillRect(Math.round(pr.x - 2), Math.round(fy - (flick ? 5 : 4)), 4, 5);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(pr.x - 1), Math.round(fy - (flick ? 3 : 2)), 2, 2);
+          ctx.restore();
+        }
+      } else if (pr.type === 'pedestal') {
         ctx.fillStyle = '#451a03';
         ctx.fillRect(pr.x - 14, pr.y - 2, 28, 12);
         ctx.fillStyle = '#f59e0b';
@@ -2054,6 +3258,22 @@ function render() {
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 8px monospace';
         ctx.fillText(pr.title || 'ITEM', pr.x, pr.y + 18);
+      } else if (pr.type === 'chest') {
+        ctx.fillStyle = pr.opened ? '#27272a' : '#78350f';
+        ctx.fillRect(pr.x - 11, pr.y - 8, 22, 16);
+        ctx.fillStyle = pr.opened ? '#52525b' : '#b45309';
+        ctx.fillRect(pr.x - 10, pr.y - 7, 20, pr.opened ? 5 : 14);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(pr.x - 11, pr.y - 8, 22, 16);
+        ctx.fillStyle = pr.opened ? '#a1a1aa' : '#DE2626';
+        ctx.fillRect(pr.x - 2, pr.y - 1, 4, 4);
+        if (pr.title) {
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 7px monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(String(pr.title).slice(0, 14), pr.x, pr.y + 16);
+        }
       } else if (pr.type === 'pot') {
         ctx.fillStyle = '#b45309'; ctx.beginPath(); ctx.arc(pr.x, pr.y + 1, 9, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#d97706'; ctx.beginPath(); ctx.arc(pr.x - 2, pr.y - 1, 7, 0, Math.PI * 2); ctx.fill();
@@ -2080,23 +3300,37 @@ function render() {
         ctx.fillStyle = '#f59e0b'; ctx.fillRect(drop.x - 2, drop.y - 5, 4, 10);
       }
     } else if (item.type === 'ganon') {
-      ctx.fillStyle = '#7f1d1d'; ctx.fillRect(470, 110, 84, 50);
-      ctx.strokeStyle = '#f59e0b'; ctx.strokeRect(470, 110, 84, 50);
-
-      [440, 584].forEach(torchX => {
-        ctx.fillStyle = '#334155'; ctx.fillRect(torchX - 6, 120, 12, 24);
-        ctx.fillStyle = tickCount % 10 < 5 ? '#f97316' : '#ef4444';
-        ctx.beginPath(); ctx.arc(torchX, 114, 6, 0, Math.PI * 2); ctx.fill();
-      });
-
-      const gx = 512, gy = 135;
-      ctx.fillStyle = '#991b1b'; ctx.fillRect(gx - 20, gy - 10, 40, 30);
-      ctx.fillStyle = '#312e81'; ctx.fillRect(gx - 14, gy - 8, 28, 24);
-      ctx.fillStyle = '#1e1b4b'; ctx.beginPath(); ctx.arc(gx, gy - 16, 12, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#ef4444'; ctx.fillRect(gx - 7, gy - 19, 4, 3); ctx.fillRect(gx + 3, gy - 19, 4, 3);
+      const gx = item.data ? item.data.x : 256;
+      const gy = item.data ? item.data.y : 112;
+      const ganonImg = bejsonGaming.getSvgSpriteImage('ganon_sheet');
+      if (ganonImg) {
+        const meta = bejsonGaming.getSpriteMeta('ganon_sheet');
+        const fw = meta ? meta.frameWidth : 48;
+        const fh = meta ? meta.frameHeight : 48;
+        const frames = Math.max(1, meta ? meta.totalFrames : 8);
+        const fIdx = Math.floor(tickCount / 12) % frames;
+        ctx.drawImage(ganonImg, fIdx * fw, 0, fw, fh, Math.round(gx - fw / 2), Math.round(gy - fh / 2 - 4), fw, fh);
+      } else {
+        ctx.fillStyle = '#991b1b'; ctx.fillRect(gx - 20, gy - 10, 40, 30);
+        ctx.fillStyle = '#312e81'; ctx.fillRect(gx - 14, gy - 8, 28, 24);
+        ctx.fillStyle = '#1e1b4b'; ctx.beginPath(); ctx.arc(gx, gy - 16, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ef4444'; ctx.fillRect(gx - 7, gy - 19, 4, 3); ctx.fillRect(gx + 3, gy - 19, 4, 3);
+      }
     } else if (item.type === 'enemy') {
       const e = item.data;
-      if (e.type === 'slime') {
+      const sheetSlug = e.type === 'slime' ? 'slime_sheet' : 'guard_sheet';
+      const enemyImg = bejsonGaming.getSvgSpriteImage(sheetSlug);
+      if (enemyImg) {
+        const meta = bejsonGaming.getSpriteMeta(sheetSlug);
+        const fw = meta ? meta.frameWidth : 32;
+        const fh = meta ? meta.frameHeight : 32;
+        const frames = Math.max(1, meta ? meta.totalFrames : 4);
+        const fIdx = Math.floor(tickCount / 10) % frames;
+        ctx.save();
+        if (e.hurtTime > 0 && Math.floor(e.hurtTime / 2) % 2 === 0) ctx.globalAlpha = 0.45;
+        ctx.drawImage(enemyImg, fIdx * fw, 0, fw, fh, Math.round(e.x - fw / 2), Math.round(e.y - fh / 2 - 2), fw, fh);
+        ctx.restore();
+      } else if (e.type === 'slime') {
         const squish = Math.sin(tickCount * 0.2) * 2;
         ctx.fillStyle = e.hurtTime > 0 ? '#ffffff' : '#16a34a';
         ctx.beginPath(); ctx.ellipse(e.x, e.y, 11 + squish, 9 - squish, 0, 0, Math.PI * 2); ctx.fill();
@@ -2160,6 +3394,11 @@ function render() {
       const facing = playerFacing;
       const isSwordOverBody = facing === 'RIGHT' || facing === 'DOWN';
       const isHurt = playerHurtTime > 0 && Math.floor(playerHurtTime / 3) % 2 === 0;
+      const activePose = cutsceneVM.ppu.playerPose;
+      if (activePose === 'SITTING_RITUAL' || activePose === 'RISING') {
+        drawPlayerCutscenePose(activePose, tickCount);
+        return;
+      }
 
       const renderSwordSlash = () => {
         if (slashAnim && slashAnim.timer > 0) {
@@ -2232,21 +3471,35 @@ function render() {
       if (facing === 'UP') renderObsidianShield();
       if (!isSwordOverBody) renderSwordSlash();
 
-      // Shadow Link Body
-      ctx.fillStyle = isHurt ? '#ffffff' : '#ffffff';
-      ctx.fillRect(px - 7, py + 10, 5, 5); ctx.fillRect(px + 2, py + 10, 5, 5);
+      // Shadow Link Body (BEJSON shadow_link_sheet with procedural fallback)
+      const linkSheet = bejsonGaming.getSvgSpriteImage('shadow_link_sheet');
+      if (linkSheet) {
+        const meta = bejsonGaming.getSpriteMeta('shadow_link_sheet');
+        const fw = meta ? meta.frameWidth : 32;
+        const fh = meta ? meta.frameHeight : 32;
+        const dirBase = facing === 'DOWN' ? 0 : (facing === 'UP' ? 4 : (facing === 'LEFT' ? 8 : 12));
+        const walkOff = isMoving ? (Math.floor(tickCount / 8) % 4) : 0;
+        const frameIdx = dirBase + walkOff;
+        ctx.save();
+        if (isHurt) ctx.globalAlpha = 0.45;
+        ctx.drawImage(linkSheet, frameIdx * fw, 0, fw, fh, Math.round(px - fw / 2), Math.round(py - fh / 2 - 2), fw, fh);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = isHurt ? '#ffffff' : '#ffffff';
+        ctx.fillRect(px - 7, py + 10, 5, 5); ctx.fillRect(px + 2, py + 10, 5, 5);
 
-      ctx.fillStyle = isHurt ? '#ffffff' : '#1e1e2d';
-      ctx.fillRect(px - 9, py - 10, 18, 20);
-      ctx.strokeStyle = '#3f3f5a'; ctx.lineWidth = 1; ctx.strokeRect(px - 9, py - 10, 18, 20);
+        ctx.fillStyle = isHurt ? '#ffffff' : '#1e1e2d';
+        ctx.fillRect(px - 9, py - 10, 18, 20);
+        ctx.strokeStyle = '#3f3f5a'; ctx.lineWidth = 1; ctx.strokeRect(px - 9, py - 10, 18, 20);
 
-      ctx.fillStyle = '#DE2626'; ctx.fillRect(px - 9, py + 1, 18, 3);
-      ctx.fillStyle = '#12121a'; ctx.fillRect(px - 7, py - 14, 14, 8);
+        ctx.fillStyle = '#DE2626'; ctx.fillRect(px - 9, py + 1, 18, 3);
+        ctx.fillStyle = '#12121a'; ctx.fillRect(px - 7, py - 14, 14, 8);
 
-      ctx.fillStyle = '#f87171';
-      if (facing === 'DOWN') { ctx.fillRect(px - 5, py - 7, 3, 3); ctx.fillRect(px + 2, py - 7, 3, 3); }
-      else if (facing === 'LEFT') ctx.fillRect(px - 6, py - 7, 3, 3);
-      else if (facing === 'RIGHT') ctx.fillRect(px + 3, py - 7, 3, 3);
+        ctx.fillStyle = '#f87171';
+        if (facing === 'DOWN') { ctx.fillRect(px - 5, py - 7, 3, 3); ctx.fillRect(px + 2, py - 7, 3, 3); }
+        else if (facing === 'LEFT') ctx.fillRect(px - 6, py - 7, 3, 3);
+        else if (facing === 'RIGHT') ctx.fillRect(px + 3, py - 7, 3, 3);
+      }
 
       if (facing !== 'UP') renderObsidianShield();
       if (isSwordOverBody) renderSwordSlash();
@@ -2256,29 +3509,100 @@ function render() {
     }
   });
 
-  // PASS 3 (BG2): PRIORITY OCCLUSION LAYER (Overhead Arches & Lintels)
-  if (isShadowCave) {
-    ctx.fillStyle = '#3f3f46';
-    ctx.fillRect(256 - 28, 464, 56, 12);
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(256 - 28, 464, 56, 12);
-  } else if (currentLevelSlug === 'overworld_grid') {
-    const caveX = 112 * tileUnitPx;
-    const caveY = 112 * tileUnitPx;
-    ctx.fillStyle = '#3f3f46';
-    ctx.fillRect(caveX - 24, caveY - 18, 48, 12);
-    ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(caveX - 24, caveY - 18, 48, 12);
+  // PASS 3 (BG2): PRIORITY OCCLUSION LAYER (Overhead Arches & Lintels — React 1:1 Parity)
+  if (isGothicInterior) {
+    const portalArchImg = bejsonGaming.getSvgSpriteImage('svg_dark_mirror_portal');
+    if (portalArchImg) {
+      ctx.drawImage(portalArchImg, 256 - 24, 444, 48, 56);
+    } else {
+      ctx.fillStyle = '#09090b';
+      ctx.fillRect(256 - 26, 464, 52, 12);
+      ctx.strokeStyle = '#DE2626';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(256 - 26, 464, 52, 12);
+    }
+  } else if (isOverworld) {
+    for (const obj of overworldWorldObjs) {
+      if (obj.slug === 'svg_ow_ruin_archway') {
+        const ox = obj.tileX * tileUnitPx + 8;
+        const oy = obj.tileY * tileUnitPx + 8;
+        const archImg = bejsonGaming.getSvgSpriteImage('svg_ow_ruin_archway');
+        if (archImg) {
+          ctx.drawImage(archImg, Math.round(ox - 28), Math.round(oy - 32), 56, 44);
+        }
+      }
+    }
+
+    // Overhead Castle Gatehouse Arch in Sector 0x38
+    const gateX = 14 * tileUnitPx;
+    const gateY = (224 + 13) * tileUnitPx;
+    ctx.fillStyle = '#52525b';
+    ctx.fillRect(gateX + 10, gateY + 6, 44, 10);
+    ctx.fillStyle = '#18181b';
+    ctx.fillRect(gateX + 10, gateY + 15, 44, 2);
+    ctx.strokeStyle = '#a1a1aa';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(gateX + 10.5, gateY + 6.5, 43, 9);
+    ctx.fillStyle = '#DE2626';
+    ctx.fillRect(gateX + 28, gateY + 7, 8, 7);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(gateX + 31, gateY + 9, 2, 3);
   }
 
   ctx.restore();
+
+  // PASS 4: DYNAMIC DARKNESS & CANDLELIGHT VEIL (React viewportHudRenderer.ts parity)
+  if (isGothicInterior || cutsceneVM.ppu.ambientDarkness > 0.01) {
+    const csActive = cutsceneVM.isCutsceneActive();
+    const litLights = [];
+    if (isShadowCave) {
+      const verts = cutsceneVM.getPentagramVertices(256, 256, 62);
+      const litCandles = csActive ? cutsceneVM.ppu.floorSigilLitCandles : 5;
+      verts.forEach((v, idx) => {
+        if (idx < litCandles) litLights.push({ x: v.x, y: v.y - 6, radius: 58, colorHex: '#DE2626' });
+      });
+      let lightPropIdx = 0;
+      for (const obj of shadowCaveWorldObjs) {
+        if (obj.category !== 'LIGHT_SOURCE') continue;
+        const isLit = !csActive || (lightPropIdx + 5) < cutsceneVM.ppu.ambientLitLights;
+        lightPropIdx++;
+        if (isLit) {
+          litLights.push({
+            x: obj.tileX * tileUnitPx + 8,
+            y: obj.tileY * tileUnitPx - 4,
+            radius: obj.slug === 'svg_skull_brazier' ? 86 : 64,
+            colorHex: '#DE2626'
+          });
+        }
+      }
+      if (!csActive) litLights.push({ x: px, y: py, radius: 74, colorHex: '#DE2626' });
+    } else if (isGanonsTower) {
+      litLights.push({ x: 256, y: 110, radius: 104, colorHex: '#f59e0b' });
+      litLights.push({ x: 256, y: 280, radius: 86, colorHex: '#DE2626' });
+      for (const obj of ganonsTowerWorldObjs) {
+        if (obj.category !== 'LIGHT_SOURCE') continue;
+        litLights.push({
+          x: obj.tileX * tileUnitPx + 8,
+          y: obj.tileY * tileUnitPx - 4,
+          radius: obj.slug === 'svg_skull_brazier' ? 84 : 68,
+          colorHex: '#DE2626'
+        });
+      }
+      litLights.push({ x: px, y: py, radius: 78, colorHex: '#DE2626' });
+    }
+    const darknessAlpha = csActive && cutsceneVM.ppu.ambientDarkness > 0.01
+      ? cutsceneVM.ppu.ambientDarkness
+      : isGanonsTower ? 0.36 : isShadowCave ? 0.44 : 0;
+    cutsceneVM.renderDynamicLightingMask(
+      ctx, canvas.width, canvas.height, camX, camY, zoomScale, litLights, { x: px, y: py }, tickCount, darknessAlpha
+    );
+  }
 
   screenEffects.renderCanvasOverlay(ctx, canvas.width, canvas.height);
 
   // In-Canvas Top HUD Overlay (React -LIFE- Heart Containers & Counters Parity)
   const cW = canvas.width;
+  if (!cutsceneVM.shouldHideHud()) {
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, cW, 38);
   ctx.fillStyle = '#18181b';
@@ -2348,22 +3672,44 @@ function render() {
     ctx.textAlign = 'left';
   }
 
+  // On-Canvas Asset Load Diagnostic Banner (prevents silent missing-texture failures)
+  if (assetLoadErrors.length > 0 && bejsonGaming.svgSpriteCache.size === 0) {
+    ctx.fillStyle = 'rgba(127, 29, 29, 0.92)';
+    ctx.fillRect(8, 42, cW - 16, 36);
+    ctx.strokeStyle = '#DE2626';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(8, 42, cW - 16, 36);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 9px monospace';
+    ctx.fillText(`TEXTURE LOAD FAILED (${assetLoadErrors.length} datasets 404/error)`, 16, 56);
+    ctx.fillStyle = '#fca5a5';
+    ctx.font = '8px monospace';
+    ctx.fillText('Run: python3 Engines/JS/launch_js_engine.py (from repo root)', 16, 70);
+  }
+
   // Bottom HUD Status Bar with O(1) Spatial Sector / Supertile Telemetry
   const spatialSnap = spatialWorldEngine.getTelemetrySnapshot(Math.round(px), Math.round(py));
   ctx.fillStyle = '#09090b';
   ctx.fillRect(0, canvas.height - 24, canvas.width, 24);
-  ctx.fillStyle = '#10b981';
+  ctx.fillStyle = '#DE2626';
   ctx.font = '10px monospace';
-  if (spatialSnap.domain === 'OVERWORLD') {
-    ctx.fillText(`OVERWORLD SEC ${spatialSnap.sectorHex} (${spatialSnap.sectorCol},${spatialSnap.sectorRow}) | XY:(${Math.round(px)},${Math.round(py)})`, 12, canvas.height - 8);
+  if (currentLevelSlug === 'ganons_tower') {
+    ctx.fillText(`GANON'S TOWER [CHAMBER OF RIFTS] | XY:(${Math.round(px)},${Math.round(py)})`, 12, canvas.height - 8);
+  } else if (spatialSnap.domain === 'OVERWORLD') {
+    ctx.fillText(`CORRUPTED HYRULE SEC ${spatialSnap.sectorHex} (${spatialSnap.sectorCol},${spatialSnap.sectorRow}) | XY:(${Math.round(px)},${Math.round(py)})`, 12, canvas.height - 8);
   } else if (spatialSnap.domain === 'UNDERWORLD') {
     ctx.fillText(`SHADOW CAVE [ST ${spatialSnap.supertileHex} · Q:${spatialSnap.quadrantLabel}] | XY:(${Math.round(px)},${Math.round(py)})`, 12, canvas.height - 8);
   } else {
     ctx.fillText(`DEBUG DOMAIN (${tilesW}x${tilesH}) | XY:(${Math.round(px)},${Math.round(py)})`, 12, canvas.height - 8);
   }
+  } // end !shouldHideHud
+
+  // SNES PPU overlay: eyelid wipe, letterbox, echo, scene overlay, banner, HDMA/mosaic (React renderPPUOverlay)
+  cutsceneVM.renderPPUOverlay(ctx, canvas.width, canvas.height);
 }
 
 function gameLoop() {
+  tickSchemaDialogTypewriter();
   updatePhysics();
   render();
   requestAnimationFrame(gameLoop);

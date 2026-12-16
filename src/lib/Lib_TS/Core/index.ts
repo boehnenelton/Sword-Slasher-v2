@@ -7,8 +7,8 @@
  * Author:         Elton Boehnen
  * Contact:        eltonboehnen@gmail.com | boehnenelton2024.pages.dev | github.com/boehnenelton
  * Format_Creator: Elton Boehnen
- * RELATIONAL_ID:  fbb31187-7f51-4d63-85fe-320b9c179a56
- * Release_Version: 300
+ * RELATIONAL_ID:  58dcb39b-5345-4633-a63a-5a262cfb4437
+ * Release_Version: 320
  *
  * Changelog:
  *   2.0.6 - Removed check105SchemaConstraints from the validators export list
@@ -30,7 +30,7 @@
  */
 
 // Types & error classes
-export * from "./lib_bejson_Core_bejson_types";
+export * from "./lib_bejson_Core_bejson_errors";
 
 // Core operations (parse, serialize, record CRUD)
 export * from "./lib_bejson_Core_bejson_core";
@@ -39,15 +39,18 @@ export * from "./lib_bejson_Core_bejson_field_map";
 // Format 105 ("Integrity Era") -- Phase 2.7 TS parity port
 export * from "./lib_bejson_Core_bejson_core_105";
 
-// BEJSON validators (104, 104a, 104db, 105, 105a, 105db)
+// BEJSON validators (105, 105a, 105SF)
 export {
   validateDocument,
   validate104,
-  validate104a,
-  validate104db,
+  validate105a,
+  validate105SF,
   assertValid,
   isValid,
   check105StrictIntegrity,
+  validateSFDocument,
+  validateSFFile,
+  sfValidatorCheckReferentialIntegrity,
 } from "./lib_bejson_Core_bejson_validators";
 
 // MFDB validators
@@ -66,6 +69,14 @@ export {
   registerEntity,
   unregisterEntity,
   syncRecordCount,
+  enableRefIntegrity,
+  disableRefIntegrity,
+  isRefIntegrityEnabled,
+  checkFKWrite,
+  checkEntityDroppable,
+  resolveDeleteDependents,
+  addRecord105WithIntegrity,
+  deleteRecord105WithIntegrity,
 } from "./lib_bejson_Core_mfdb_core";
 
 export type { EntityValidationOptions, DatabaseValidationOptions } from "./lib_bejson_Core_mfdb_validators";
@@ -74,5 +85,6 @@ export type { CreateManifestOptions as MFDBCreateManifestOptions } from "./lib_b
 // Schema management
 export * from "./lib_bejson_Core_bejson_schema";
 
-// Nested BEJSON 104
-export * from "./lib_bejson_Core_bejson_core_nesting";
+// Legacy 104db (DEPRECATED) & Moved Nested_Core
+export * from "./lib_bejson_Core_legacy_validator";
+export * from "./lib_bejson_Core_legacy_core";

@@ -1,3 +1,4 @@
+// @bejson:mod id=mfdb_core deps=bejson_core,bejson_core_105,bejson_field_map,bejson_types,mfdb_validators
 /**
  * Library:        lib_bejson_Core_mfdb_core.ts
  * Family:         Core
@@ -9,8 +10,8 @@
  * Author:         Elton Boehnen
  * Contact:        eltonboehnen@gmail.com | boehnenelton2024.pages.dev | github.com/boehnenelton
  * Format_Creator: Elton Boehnen
- * RELATIONAL_ID:  fbb31187-7f51-4d63-85fe-320b9c179a56
- * Release_Version: 301
+ * RELATIONAL_ID:  8646974e-867a-4302-b97d-b5f04ba9c329
+ * Release_Version: 320
  *
  * FIX (2026-10-03): registerEntity() now defaults record_count to 0 instead
  * of null, closing the previously documented parseInt(null) -> NaN ->
@@ -67,10 +68,10 @@ import {
   deleteRecord,
   getFieldIndex,
   setFieldValue,
-  createEmpty104a,
-  createEmpty104,
+  createEmpty105a,
+  createEmpty105,
 } from "./lib_bejson_Core_bejson_core";
-import { deleteRecord105 as _deleteRecord105, writeCell as _writeCell } from "./lib_bejson_Core_bejson_core_105";
+import { addRecord105 as _addRecord105, deleteRecord105 as _deleteRecord105, resolveFieldIndex as _resolveFieldIndex, writeCell as _writeCell } from "./lib_bejson_Core_bejson_core_105";
 
 // ---------------------------------------------------------------------------
 // MFDBArchive Interface (v1.3
@@ -124,7 +125,7 @@ export function createManifest(opts: CreateManifestOptions): BEJSONDocument {
   }
 
   const customHeaders: Record<string, string> = {
-    MFDB_Version:  opts.mfdb_version ?? "1.31",
+    MFDB_Version:  opts.mfdb_version ?? "1.40",
     Network_Role:  networkRole,
     DB_Name:       opts.db_name,
   };
@@ -133,7 +134,7 @@ export function createManifest(opts: CreateManifestOptions): BEJSONDocument {
   if (opts.author)         customHeaders["Author"]         = opts.author;
   if (opts.created_at)     customHeaders["Created_At"]     = opts.created_at;
 
-  return createEmpty104a("mfdb", fields, customHeaders);
+  return createEmpty105a("mfdb", fields, customHeaders);
 }
 
 // ---------------------------------------------------------------------------
@@ -167,7 +168,7 @@ export function registerEntity(
     }
   });
 
-  return appendRecord(manifest, row);
+  return _addRecord105(manifest, row).doc;
 }
 
 export function unregisterEntity(
@@ -176,7 +177,8 @@ export function unregisterEntity(
 ): BEJSONDocument {
   _assertManifest(manifest);
   const idx = _findEntityIndex(manifest, entityName);
-  return deleteRecord(manifest, idx);
+  const recUuid = manifest.Values[idx][0] as string;
+  return _deleteRecord105(manifest, recUuid);
 }
 
 export function syncRecordCount(
@@ -196,7 +198,8 @@ export function syncRecordCount(
     );
   }
 
-  return setFieldValue(manifest, idx, "record_count", count);
+  const recUuid = manifest.Values[idx][0] as string;
+  return _writeCell(manifest, recUuid, "record_count", count).doc;
 }
 
 // ---------------------------------------------------------------------------
@@ -210,7 +213,7 @@ function _assertManifest(doc: BEJSONDocument): void {
 }
 
 function _findEntityIndex(manifest: BEJSONDocument, entityName: string): number {
-  const enIdx = getFieldIndex(manifest, "entity_name");
+  const enIdx = _resolveFieldIndex(manifest, "entity_name");
   for (let i = 0; i < manifest.Values.length; i++) {
     if (manifest.Values[i][enIdx] === entityName) return i;
   }
@@ -371,7 +374,7 @@ export function federationDistillLogs(
   const dest = path.join(masterPollDir, `distilled_${entityName}_${ts}.bejson`);
 
   const summaryDoc = {
-    Format: "BEJSON", Format_Version: "104a", Format_Creator: "Elton Boehnen",
+    Format: "BEJSON", Format_Version: "105a", Format_Creator: "Elton Boehnen",
     Distill_Source: entityName,
     Distill_Timestamp: new Date().toISOString(),
     Records_Type: ["DistilledLog"],
@@ -542,9 +545,11 @@ export function _metaLog(
     if (!metaName) return;
 
     const metaPath = _debugGetEntityPath(manifestPath, metaName);
+    const crypto   = require("crypto");
     const doc      = JSON.parse(fs.readFileSync(metaPath, "utf8")) as BEJSONDocument;
     doc.Values     = doc.Values ?? [];
     doc.Values.push([
+      crypto.randomUUID(),
       new Date().toISOString(), operation, targetEntity,
       fieldName, fieldExists, rowIndex, success, durationMs,
       process.pid, notes ?? "",
@@ -576,10 +581,10 @@ export function enableDebug(
   if (!fs.existsSync(metaAbs)) {
     fs.mkdirSync(path.dirname(metaAbs), { recursive: true });
     const metaDoc = {
-      Format: "BEJSON", Format_Version: "104", Format_Creator: "Elton Boehnen",
+      Format: "BEJSON", Format_Version: "105", Format_Creator: "Elton Boehnen",
       Parent_Hierarchy: path.relative(path.dirname(metaAbs), manifestPath),
       Records_Type: [metaName],
-      Fields: META_DEBUG_FIELDS, Values: [],
+      Fields: META_DEBUG_FIELDS.map((f) => ({ ...f, field_uuid: crypto.randomUUID() })), Values: [],
     };
     _debugAtomicWrite(metaAbs, metaDoc);
 
@@ -587,7 +592,7 @@ export function enableDebug(
     const records = decodeManifestRecords(doc2);
     if (!records.find(r => r.entity_name === metaName)) {
       doc2.Values = doc2.Values ?? [];
-      doc2.Values.push([metaName, metaFpRel, "Debug audit log (auto-generated)", 0, "1.0", null]);
+      doc2.Values.push([crypto.randomUUID(), metaName, metaFpRel, "Debug audit log (auto-generated)", 0, "1.0", null]);
       _debugAtomicWrite(manifestPath, doc2);
     }
   }
@@ -607,8 +612,9 @@ export function getDebugLog(manifestPath: string): MetaDebugRow[] {
   if (!metaName) return [];
   try {
     const doc = JSON.parse(fs.readFileSync(_debugGetEntityPath(manifestPath, metaName), "utf8")) as BEJSONDocument;
+    const off = (doc.Format_Version === "105" || doc.Format_Version === "105a") ? 1 : 0;
     const fm: Record<string, number> = {};
-    (doc.Fields ?? META_DEBUG_FIELDS).forEach((f: BEJSONField, i: number) => { fm[f.name] = i; });
+    (doc.Fields ?? META_DEBUG_FIELDS).forEach((f: BEJSONField, i: number) => { fm[f.name] = i + off; });
     return (doc.Values ?? []).map((row: unknown[]) => {
       const out: Record<string, unknown> = {};
       for (const [k, i] of Object.entries(fm)) out[k] = row[i];
@@ -724,10 +730,10 @@ export function isRefIntegrityEnabled(manifest: BEJSONDocument): boolean {
 }
 
 function _is105SeriesEntity(doc: BEJSONDocument): boolean {
-  return doc.Format_Version === "105" || doc.Format_Version === "105a" || doc.Format_Version === "105db";
+  return doc.Format_Version === "105" || doc.Format_Version === "105a";
 }
 function _entityUuidCol(doc: BEJSONDocument): number {
-  return doc.Format_Version === "105db" ? 1 : 0;
+  return 0;
 }
 
 /**
@@ -821,7 +827,7 @@ export function resolveDeleteDependents(
     if (fkFields.length === 0) continue;
 
     const uuidCol = _entityUuidCol(refDoc);
-    const isMultiRef = refDoc.Format_Version === "105db";
+    const isMultiRef = false;
 
     for (const fkField of fkFields) {
       const onDelete = fkField.fk_on_delete === undefined ? "restrict" : fkField.fk_on_delete;
@@ -859,4 +865,68 @@ export function resolveDeleteDependents(
   }
 
   return working;
+}
+
+// ---------------------------------------------------------------------------
+// Auto-Enforcing Ref_Integrity 105 CRUD Wrappers (AUD-01 PY/JS/SH Parity)
+// ---------------------------------------------------------------------------
+
+/**
+ * Append a 105 record to `entityName` with automatic `Ref_Integrity` gating.
+ * When `isRefIntegrityEnabled(manifest)` is true, every field declaring
+ * `fk_target_entity` is verified via `checkFKWrite()` before inserting.
+ * Returns `{ doc, recordUuid }` (immutable — original doc untouched).
+ */
+export function addRecord105WithIntegrity(
+  manifest: BEJSONDocument,
+  entityName: string,
+  entityDocs: Map<string, BEJSONDocument>,
+  values: BEJSONValue[]
+): { doc: BEJSONDocument; recordUuid: string } {
+  const targetDoc = entityDocs.get(entityName);
+  if (!targetDoc) {
+    throw new MFDBCoreError(
+      E.ENTITY_NOT_IN_MANIFEST,
+      `Entity "${entityName}" not present in entityDocs.`
+    );
+  }
+  if (isRefIntegrityEnabled(manifest)) {
+    for (let i = 0; i < targetDoc.Fields.length; i++) {
+      const f = targetDoc.Fields[i];
+      if (f.fk_target_entity) {
+        checkFKWrite(f, values[i], entityDocs.get(f.fk_target_entity));
+      }
+    }
+  }
+  return _addRecord105(targetDoc, values);
+}
+
+/**
+ * Delete `recordUuid` from `entityName` with automatic `Ref_Integrity` gating.
+ * When `isRefIntegrityEnabled(manifest)` is true, automatically runs
+ * `resolveDeleteDependents()` (enforcing restrict / cascade / null with cycle
+ * detection) and deletes the target row. Returns a NEW Map of updated docs.
+ */
+export function deleteRecord105WithIntegrity(
+  manifest: BEJSONDocument,
+  entityName: string,
+  recordUuid: string,
+  entityDocs: Map<string, BEJSONDocument>
+): Map<string, BEJSONDocument> {
+  const targetDoc = entityDocs.get(entityName);
+  if (!targetDoc) {
+    throw new MFDBCoreError(
+      E.ENTITY_NOT_IN_MANIFEST,
+      `Entity "${entityName}" not present in entityDocs.`
+    );
+  }
+  let updatedMap: Map<string, BEJSONDocument>;
+  if (isRefIntegrityEnabled(manifest)) {
+    updatedMap = resolveDeleteDependents(entityDocs, entityName, recordUuid);
+  } else {
+    updatedMap = new Map(entityDocs);
+  }
+  const latestTarget = updatedMap.get(entityName) ?? targetDoc;
+  updatedMap.set(entityName, _deleteRecord105(latestTarget, recordUuid));
+  return updatedMap;
 }

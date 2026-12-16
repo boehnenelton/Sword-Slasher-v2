@@ -25,6 +25,13 @@ Debug any issues found.
 ## Core Mandate
 Game engines are and must remain as simulation runtime engines essentially. Source code (.ts / .js / .py libraries) and BEJSON data tables (.bejson / .json data files) MUST remain strictly separate until if and when compilation occurs. All game data itself must remain within the contents of the BEJSON files. The engine must know nothing of the game itself; it only runs the data that is given to it which makes up the game.
 Engines must practice strict concern separation and utilize external libraries, with the exclusion of the single-file JavaScript experimental engine.
+
+## World & Game Data Isolation Mandate (Main World vs. Debug World)
+- **Isolated Game Data Packages (Same Shared Engine):** The simulation engine remains one single shared, data-agnostic runtime, but **the BEJSON game data files themselves MUST be strictly separated and isolated between the Main Game World and the Debug World** (e.g., isolated world data directories / manifests so the entire Debug World data package can one day be cleanly removed for production release with zero breakage or leftover references in the Main Game World).
+- **Main Game World Story & Event Governance (Plan First, Confirm First):** Every step, event, trigger, quest, cutscene, and dialogue beat in the **Main Game World** and campaign story **MUST be brainstormed and planned out ahead of time and explicitly confirmed by the user** before being authored or enabled in Main Game World data. Never improvise or inject unapproved story events into the Main Game World.
+- **Debug World Sandbox Freedom:** Inside the **Debug World (`debug_chamber`)**, anything goes. The Debug World exists strictly as an unrestricted testing sandbox to build, iterate, and verify mechanics, chests, quests, events, timing, cutscenes, A* pathfinding, and PPU special effects before anything is ever approved and ported into the Main Game World.
+- **Dialog Branching Restraint:** Dialog option branching must remain rare ("few and far between") — keep standard dialogue linear and tap-to-advance, while preserving full branching choice capability in the schema/engine for when explicitly needed.
+
 ## JS Library Layout & Core Immutability
 - `src/lib/lib_js/Core/` is the canonical, frozen JavaScript mirror of the BEJSON Core family. Core library files are never edited in place and never extended by appending code.
 - Engine-facing helpers that are not part of the Core spec live in their own non-frozen module. Current example: `src/lib/lib_js/lib_bejson_Gaming_core_adapter.js` (`BejsonCoreEngine` class + `bejsonCore` singleton: field-map cache, `getFieldValue`, `buildFieldMapCache`, `validateDocument`).
@@ -67,6 +74,47 @@ The Vanilla JS parity engine is currently failing rendering and camera parity wi
  * Map Tile Graph Loading Bug: The map tile graphs are experiencing a "folding load" error in the JS version. The spatial grid chunk management and tile matrix palette resolution (lib_bejson_gamingss2_engine_map) in the JS engine must be strictly synchronized with the TS engine to ensure seamless tile loading without visual folding, culling errors, or tearing as the camera tracks the player.
 ## Primary Objective: Sword Slasher 2 (SS2)
 The ULTIMATE PROJECT GOAL is to build and maintain Sword Slasher 2, driven by an absolute separation of concerns discipline. All game data exists strictly as pure-data BEJSON schemas, completely decoupled from the simulation engine. The engine knows nothing about the specific game content itself—it strictly ingests and executes BEJSON game data matrices.
+
+## Canonical Story & Plot Direction: The Sacred Realm Nexus
+
+### Lore Foundation: The Sacred Realm Nexus
+- In Zelda canon, the **Sacred Realm** is a parallel dimension that mirrors the heart of whoever enters it and sits outside normal linear time. During *Ocarina of Time*, the **Master Sword** serves as the literal key sealing the Sacred Realm inside the Temple of Time; pulling it cracks the barrier between worlds and triggers a timeline split (Adult, Child, and Downfall branches).
+- Bound by an ancient curse, the **Spirit of the Hero (Link)** and the **Blood of the Goddess (Zelda)** are reborn across eras—even when a Hero with no blood tie proves himself worthy (*The Wind Waker*).
+- **Core Narrative Hook:** Every time a Link pulls the Master Sword in any timeline or era, the act tears a **temporal scar** in the Sacred Realm. **Ganon**, having conquered the Sacred Realm in his home world while holding the Triforce of Power, discovers these scars and realizes killing one Link is meaningless—the spirit always returns. To win forever, he must sever the cycle at every point it manifests.
+
+### The Hub & The Protagonist
+- **Protagonist (Ganon's Executioner / Shadow Link):** A dark knight forged from malice and shadow, bound to Ganon's will. Ganon cannot enter the rifts himself—his raw power is too massive to pass through the Master Sword's wards, and leaving the Sacred Realm would risk his grip on the Triforce. You are his scalpel.
+- **Ganon's Tower (Home World Hub):** Sits at the pinnacle of the corrupted Sacred Realm (the Dark World). At its center lies the **Chamber of Rifts**, lined with dormant stone pedestals.
+- **The Progression Loop:** Each stolen Master Sword returned to Ganon's Tower acts as a corrupted key. Placing a claimed Master Sword into a pedestal shatters its light and forces open the portal to the next dimension where a Hero has drawn the blade.
+
+### Campaign Plot Progression
+- **Prologue: The Breach**
+  - Ganon sits enthroned in the Dark World holding the Triforce of Power. The Sacred Realm trembles as a distant golden light pierces the sky—the echo of a Master Sword being drawn in another reality. Ganon awakens you and delivers your mandate: step through the tear, hunt the boy in green before his legend solidifies, seize the Blade of Evil's Bane, and extinguish the Princess.
+- **World 1: The Era of the Hero of Time (*Ocarina of Time*)**
+  - *Entry Point:* Arrive in Hyrule right after Link pulls the Master Sword in the Temple of Time, while his spirit adjusts from his seven-year slumber or as he steps into ruined Castle Town.
+  - *Lore Twist:* Hijack the origin point of the timeline split where Ganondorf first stole the Triforce of Power.
+  - *Objective:* Hunt Link through the temples before he can awaken the Six Sages, strip the Master Sword from his hands, and track down **Sheik (Zelda)** before she reveals herself and seals the realm. With both dead, the seal breaks permanently and the next rift opens.
+- **World 2: The Great Sea (*The Wind Waker*)**
+  - *Entry Point:* A flooded world where the gods drowned old Hyrule; drop into the sunken, frozen-in-time Hyrule Castle beneath the ocean.
+  - *Lore Twist:* Represents the Legend of the Reborn Hero—a self-made boy who assembled the shattered Triforce of Courage. Ganon sends you to prove even a self-made Hero cannot survive.
+  - *Objective:* Ambush the Hero of Winds right after he pulls the Master Sword (while dull and lacking the prayers of the Earth and Wind Sages), claim the weakened blade, and storm the pirate ship or sunken keep to kill **Tetra (Zelda)**. Without Hero or Goddess blood, the Great Sea turns pitch black and stagnant.
+- **World 3: The Golden Land (*A Link to the Past*)**
+  - *Entry Point:* Classic top-down Hyrule—the light mirror of Ganon's Dark World—just after Link gathers the three Pendants of Virtue and pulls the Master Sword from the Lost Woods.
+  - *Lore Twist:* Closest to your home dimension; locals whisper of Agahnim and the seven Maidens.
+  - *Objective:* Cut through the Lost Woods and Hyrule Castle, intercept Link before he rescues the Maidens or enters the Dark World, claim the Master Sword, and execute **Zelda** in the Sanctuary or Castle dungeon, collapsing the Light World.
+- **World 4: The Twilight Era (*Twilight Princess* — Optional Escalation)**
+  - *Entry Point:* The Child Timeline branch where the Hero's Shade passed down ancient sword techniques. Enter the Sacred Grove just as Link draws the Master Sword to break his wolf curse.
+  - *Objective:* Defeat the combined martial legacy of two Heroes, claim the blade, and storm Hyrule Castle to slay **Zelda** before she can wield the Light Arrows.
+- **Climax: The Dark Convergence (Two Endings)**
+  - *The Loyalist Ending (Pure Villainy):* Kneel as Ganon absorbs the harvested pieces of Wisdom and Courage, reshaping reality into eternal night. You stand as the immortal warden of the Dark Multiverse.
+  - *The Usurper Ending (Optional Secret Boss):* Handling multiple Master Swords and absorbing the essence of fallen Heroes leaves a mark on you. At the summit of Ganon's Tower, Ganon realizes you are the only threat left capable of killing him and attempts to destroy you. The final boss is **Ganon himself**, fought with a corrupted Master Sword.
+
+### ALttP Top-Down Gameplay Mapping
+- **Ganon's Tower Hub:** Upgrade gear, track conquered worlds, and mount stolen Master Swords into the Chamber of Rifts pedestals to unlock new realms.
+- **Entering a World:** Self-contained overworld region plus 1–2 mini-dungeons designed to weaken the era's protective wards.
+- **Hunting Link:** Unique boss kit per era (OoT: bow/hookshot; WW: parries/boomerang; ALttP: spin attacks/fire rod; TP: hidden sword arts).
+- **Killing Zelda:** Climax fight per world featuring Light magic, protective barriers, and summoned royal guards; victory corrupts the world palette dark and warps you back to Ganon's Tower.
+
 ## Core Architectural Intent & Separation of Concerns
  * 100% Decoupled BEJSON Game Data:
    * All game physics parameters, tile maps, actor archetypes, player stats, items, inventory rules, dialogue trees, events, quests, animations, SVG/Base64 image assets, audio specs, and settings reside strictly in BEJSON tables inside game_data/raw/ (or /public/data/).

@@ -33,9 +33,35 @@ export const GamepadDeck: React.FC<Props> = ({
 }) => {
   const joystickRef = useRef<HTMLDivElement>(null);
   const activePointerIdRef = useRef<number | null>(null);
+  const lastStartPressRef = useRef<number>(0);
+  const lastSelectPressRef = useRef<number>(0);
+  const lastXPressRef = useRef<number>(0);
   const [knobPos, setKnobPos] = useState({ x: 0, y: 0 });
   const [isStickActive, setIsStickActive] = useState(false);
   const [activeBtn, setActiveBtn] = useState<string | null>(null);
+
+  const MENU_DEBOUNCE_MS = 450;
+
+  const triggerStartDebounced = useCallback(() => {
+    const now = Date.now();
+    if (now - lastStartPressRef.current < MENU_DEBOUNCE_MS) return;
+    lastStartPressRef.current = now;
+    onStartPress();
+  }, [onStartPress]);
+
+  const triggerSelectDebounced = useCallback(() => {
+    const now = Date.now();
+    if (now - lastSelectPressRef.current < MENU_DEBOUNCE_MS) return;
+    lastSelectPressRef.current = now;
+    onSelectPress();
+  }, [onSelectPress]);
+
+  const triggerXDebounced = useCallback(() => {
+    const now = Date.now();
+    if (now - lastXPressRef.current < 300) return;
+    lastXPressRef.current = now;
+    onButtonPressX();
+  }, [onButtonPressX]);
 
   const handlePointerMoveCoords = useCallback(
     (clientX: number, clientY: number) => {
@@ -46,7 +72,7 @@ export const GamepadDeck: React.FC<Props> = ({
 
       let dx = clientX - centerX;
       let dy = clientY - centerY;
-      const maxRadius = 44;
+      const maxRadius = 38;
       const distance = Math.hypot(dx, dy);
 
       if (distance > maxRadius) {
@@ -74,9 +100,9 @@ export const GamepadDeck: React.FC<Props> = ({
   }, [onJoystickMove]);
 
   return (
-    <div className="w-full max-w-2xl bg-zinc-950/95 border border-white/10 rounded-2xl p-2.5 mt-2 mb-1 shadow-2xl flex flex-nowrap items-center justify-between gap-3 sm:gap-6 font-mono select-none overflow-x-auto touch-none">
-      {/* LEFT: 360° INTERACTIVE ANALOG JOYSTICK WITH POINTER CAPTURE (WHITE BY DEFAULT, #DE2626 WHEN ACTIVE) */}
-      <div className="flex items-center justify-center shrink-0">
+    <div className="w-full mx-auto bg-zinc-950/95 border border-white/10 rounded-2xl px-2.5 sm:px-4 py-2 mt-2 mb-1 shadow-2xl flex flex-nowrap items-center justify-center gap-2.5 sm:gap-5 font-mono select-none overflow-hidden touch-none">
+      {/* LEFT: 360° INTERACTIVE ANALOG JOYSTICK — PUSHED INWARD TO THE RIGHT & RECENTERED */}
+      <div className="flex items-center justify-center shrink-0 pl-2 sm:pl-4">
         <div
           ref={joystickRef}
           onPointerDown={e => {
@@ -116,7 +142,7 @@ export const GamepadDeck: React.FC<Props> = ({
           }}
           onTouchStart={e => e.preventDefault()}
           onTouchMove={e => e.preventDefault()}
-          className={`relative w-32 h-32 bg-zinc-900 rounded-full flex items-center justify-center shadow-inner cursor-grab active:cursor-grabbing touch-none select-none transition-all duration-100 ${
+          className={`relative w-28 h-28 sm:w-30 sm:h-30 bg-zinc-900 rounded-full flex items-center justify-center shadow-inner cursor-grab active:cursor-grabbing touch-none select-none transition-all duration-100 ${
             isStickActive ? 'border-2 border-[#DE2626] shadow-[0_0_16px_rgba(222,38,38,0.45)]' : 'border-2 border-white/25'
           }`}
         >
@@ -132,14 +158,14 @@ export const GamepadDeck: React.FC<Props> = ({
                 : 'bg-white border-2 border-white shadow-[0_0_12px_rgba(255,255,255,0.4)]'
             }`}
             style={{
-              width: '52px',
-              height: '52px',
+              width: '46px',
+              height: '46px',
               transform: `translate(${knobPos.x}px, ${knobPos.y}px)`
             }}
           >
             {/* Center Core */}
             <div
-              className={`w-5 h-5 rounded-full transition-colors duration-100 ${
+              className={`w-4 h-4 rounded-full transition-colors duration-100 ${
                 isStickActive ? 'bg-white border border-white' : 'bg-black border border-zinc-600'
               }`}
             />
@@ -147,87 +173,102 @@ export const GamepadDeck: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* CENTER: START & SELECT PILL BUTTONS (STACKED VERTICALLY: START TOP, SELECT BOTTOM) */}
-      <div className="flex flex-col items-center justify-center gap-2.5 bg-zinc-900/60 px-3.5 py-2.5 border border-white/5 rounded-xl shrink-0">
+      {/* CENTER: START & SELECT PILL BUTTONS (STACKED VERTICALLY, DEBOUNCED TO PREVENT INSTANT DOUBLE-CLOSE) */}
+      <div className="flex flex-col items-center justify-center gap-2.5 bg-zinc-900/60 px-2.5 py-2 border border-white/5 rounded-xl shrink-0">
         {/* START (Top) */}
-        <div
+        <button
+          type="button"
           onPointerDown={e => {
             e.preventDefault();
             e.stopPropagation();
             setActiveBtn('start');
-            onStartPress();
           }}
-          onPointerUp={() => setActiveBtn(null)}
+          onPointerUp={e => {
+            e.preventDefault();
+            e.stopPropagation();
+            setActiveBtn(null);
+            triggerStartDebounced();
+          }}
+          onPointerLeave={() => setActiveBtn(null)}
           onPointerCancel={() => setActiveBtn(null)}
-          className="flex items-center gap-2 cursor-pointer touch-none"
+          className="flex items-center gap-1.5 cursor-pointer touch-none bg-transparent border-0 p-0.5"
+          title="START (Inventory / Pack)"
         >
-          <button
-            onClick={onStartPress}
-            className={`w-9 h-3 rounded-full rotate-[-15deg] cursor-pointer shadow-sm transition-all duration-75 active:scale-95 touch-none ${
+          <span
+            className={`block w-8 h-2.5 rounded-full rotate-[-15deg] shadow-sm transition-all duration-75 ${
               activeBtn === 'start'
-                ? 'bg-[#DE2626] border border-red-400 shadow-[0_0_12px_rgba(222,38,38,0.85)]'
-                : 'bg-white border border-white active:bg-[#DE2626] active:border-red-400'
+                ? 'bg-[#DE2626] border border-red-400 shadow-[0_0_12px_rgba(222,38,38,0.85)] scale-95'
+                : 'bg-white border border-white'
             }`}
-            title="START (Settings / Pause)"
           />
           <span
-            className={`text-[9px] font-bold uppercase tracking-widest select-none pointer-events-none transition-colors duration-75 ${
+            className={`text-[8px] font-bold uppercase tracking-wider select-none pointer-events-none transition-colors duration-75 ${
               activeBtn === 'start' ? 'text-[#DE2626]' : 'text-zinc-300'
             }`}
           >
             START
           </span>
-        </div>
+        </button>
 
         {/* SELECT (Bottom) */}
-        <div
+        <button
+          type="button"
           onPointerDown={e => {
             e.preventDefault();
             e.stopPropagation();
             setActiveBtn('select');
-            onSelectPress();
           }}
-          onPointerUp={() => setActiveBtn(null)}
+          onPointerUp={e => {
+            e.preventDefault();
+            e.stopPropagation();
+            setActiveBtn(null);
+            triggerSelectDebounced();
+          }}
+          onPointerLeave={() => setActiveBtn(null)}
           onPointerCancel={() => setActiveBtn(null)}
-          className="flex items-center gap-2 cursor-pointer touch-none"
+          className="flex items-center gap-1.5 cursor-pointer touch-none bg-transparent border-0 p-0.5"
+          title="SELECT (Settings / Debug)"
         >
-          <button
-            onClick={onSelectPress}
-            className={`w-9 h-3 rounded-full rotate-[-15deg] cursor-pointer shadow-sm transition-all duration-75 active:scale-95 touch-none ${
+          <span
+            className={`block w-8 h-2.5 rounded-full rotate-[-15deg] shadow-sm transition-all duration-75 ${
               activeBtn === 'select'
-                ? 'bg-[#DE2626] border border-red-400 shadow-[0_0_12px_rgba(222,38,38,0.85)]'
-                : 'bg-white border border-white active:bg-[#DE2626] active:border-red-400'
+                ? 'bg-[#DE2626] border border-red-400 shadow-[0_0_12px_rgba(222,38,38,0.85)] scale-95'
+                : 'bg-white border border-white'
             }`}
-            title="SELECT (Inventory / DB)"
           />
           <span
-            className={`text-[9px] font-bold uppercase tracking-widest select-none pointer-events-none transition-colors duration-75 ${
+            className={`text-[8px] font-bold uppercase tracking-wider select-none pointer-events-none transition-colors duration-75 ${
               activeBtn === 'select' ? 'text-[#DE2626]' : 'text-zinc-400'
             }`}
           >
             SELECT
           </span>
-        </div>
+        </button>
       </div>
 
       {/* RIGHT: ENLARGED Y, X, B, A ACTION BUTTON DIAMOND CLUSTER (WHITE BY DEFAULT, #DE2626 WHEN ACTIVE) */}
       <div className="flex items-center justify-center shrink-0">
-        <div className="relative w-36 h-36 bg-zinc-900/80 border border-white/10 rounded-full flex items-center justify-center p-1 touch-none">
+        <div className="relative w-32 h-32 sm:w-34 sm:h-34 bg-zinc-900/80 border border-white/10 rounded-full flex items-center justify-center p-1 touch-none">
           {/* X Button (Top) */}
           <button
+            type="button"
             onPointerDown={e => {
               e.preventDefault();
               e.stopPropagation();
               setActiveBtn('x');
-              onButtonPressX();
             }}
-            onPointerUp={() => setActiveBtn(null)}
+            onPointerUp={e => {
+              e.preventDefault();
+              e.stopPropagation();
+              setActiveBtn(null);
+              triggerXDebounced();
+            }}
+            onPointerLeave={() => setActiveBtn(null)}
             onPointerCancel={() => setActiveBtn(null)}
-            onClick={onButtonPressX}
-            className={`absolute top-1 w-11 h-11 rounded-full flex items-center justify-center font-black text-base shadow-lg cursor-pointer transition-all duration-75 active:scale-90 touch-none select-none ${
+            className={`absolute top-1 w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-black text-sm sm:text-base shadow-lg cursor-pointer transition-all duration-75 active:scale-90 touch-none select-none ${
               activeBtn === 'x'
                 ? 'bg-[#DE2626] text-white border-2 border-red-400 shadow-[0_0_18px_rgba(222,38,38,0.9)] scale-95'
-                : 'bg-white text-black border-2 border-white shadow-[0_4px_12px_rgba(255,255,255,0.25)] hover:border-zinc-300 active:bg-[#DE2626] active:text-white active:border-red-400'
+                : 'bg-white text-black border-2 border-white shadow-[0_4px_12px_rgba(255,255,255,0.25)] hover:border-zinc-300'
             }`}
             title="X: World Map Overlay"
           >
@@ -236,6 +277,7 @@ export const GamepadDeck: React.FC<Props> = ({
 
           {/* Y Button (Left) */}
           <button
+            type="button"
             onPointerDown={e => {
               e.preventDefault();
               e.stopPropagation();
@@ -243,12 +285,12 @@ export const GamepadDeck: React.FC<Props> = ({
               onButtonPressY();
             }}
             onPointerUp={() => setActiveBtn(null)}
+            onPointerLeave={() => setActiveBtn(null)}
             onPointerCancel={() => setActiveBtn(null)}
-            onClick={onButtonPressY}
-            className={`absolute left-1 w-11 h-11 rounded-full flex items-center justify-center font-black text-base shadow-lg cursor-pointer transition-all duration-75 active:scale-90 touch-none select-none ${
+            className={`absolute left-1 w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-black text-sm sm:text-base shadow-lg cursor-pointer transition-all duration-75 active:scale-90 touch-none select-none ${
               activeBtn === 'y'
                 ? 'bg-[#DE2626] text-white border-2 border-red-400 shadow-[0_0_18px_rgba(222,38,38,0.9)] scale-95'
-                : 'bg-white text-black border-2 border-white shadow-[0_4px_12px_rgba(255,255,255,0.25)] hover:border-zinc-300 active:bg-[#DE2626] active:text-white active:border-red-400'
+                : 'bg-white text-black border-2 border-white shadow-[0_4px_12px_rgba(255,255,255,0.25)] hover:border-zinc-300'
             }`}
             title="Y: Use Y-Item"
           >
@@ -257,6 +299,7 @@ export const GamepadDeck: React.FC<Props> = ({
 
           {/* B Button (Bottom): Tap to slash, hold to charge spin */}
           <button
+            type="button"
             onPointerDown={e => {
               e.preventDefault();
               e.stopPropagation();
@@ -270,17 +313,20 @@ export const GamepadDeck: React.FC<Props> = ({
               setActiveBtn(null);
               if (onButtonUpB) onButtonUpB();
             }}
+            onPointerLeave={() => {
+              if (activeBtn === 'b') {
+                setActiveBtn(null);
+                if (onButtonUpB) onButtonUpB();
+              }
+            }}
             onPointerCancel={() => {
               setActiveBtn(null);
               if (onButtonUpB) onButtonUpB();
             }}
-            onClick={e => {
-              if (!onButtonDownB) onButtonPressB();
-            }}
-            className={`absolute bottom-1 w-11 h-11 rounded-full flex items-center justify-center font-black text-base shadow-lg cursor-pointer transition-all duration-75 active:scale-90 touch-none select-none ${
+            className={`absolute bottom-1 w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-black text-sm sm:text-base shadow-lg cursor-pointer transition-all duration-75 active:scale-90 touch-none select-none ${
               activeBtn === 'b'
                 ? 'bg-[#DE2626] text-white border-2 border-red-400 shadow-[0_0_18px_rgba(222,38,38,0.9)] scale-95'
-                : 'bg-white text-black border-2 border-white shadow-[0_4px_12px_rgba(255,255,255,0.25)] hover:border-zinc-300 active:bg-[#DE2626] active:text-white active:border-red-400'
+                : 'bg-white text-black border-2 border-white shadow-[0_4px_12px_rgba(255,255,255,0.25)] hover:border-zinc-300'
             }`}
             title="B: Sword Slash / Charge Spin"
           >
@@ -289,6 +335,7 @@ export const GamepadDeck: React.FC<Props> = ({
 
           {/* A Button (Right) */}
           <button
+            type="button"
             onPointerDown={e => {
               e.preventDefault();
               e.stopPropagation();
@@ -296,12 +343,12 @@ export const GamepadDeck: React.FC<Props> = ({
               onButtonPressA();
             }}
             onPointerUp={() => setActiveBtn(null)}
+            onPointerLeave={() => setActiveBtn(null)}
             onPointerCancel={() => setActiveBtn(null)}
-            onClick={onButtonPressA}
-            className={`absolute right-1 w-11 h-11 rounded-full flex items-center justify-center font-black text-base shadow-lg cursor-pointer transition-all duration-75 active:scale-90 touch-none select-none ${
+            className={`absolute right-1 w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center font-black text-sm sm:text-base shadow-lg cursor-pointer transition-all duration-75 active:scale-90 touch-none select-none ${
               activeBtn === 'a'
                 ? 'bg-[#DE2626] text-white border-2 border-red-400 shadow-[0_0_18px_rgba(222,38,38,0.9)] scale-95'
-                : 'bg-white text-black border-2 border-white shadow-[0_4px_12px_rgba(255,255,255,0.25)] hover:border-zinc-300 active:bg-[#DE2626] active:text-white active:border-red-400'
+                : 'bg-white text-black border-2 border-white shadow-[0_4px_12px_rgba(255,255,255,0.25)] hover:border-zinc-300'
             }`}
             title="A: Main Action / Interact"
           >

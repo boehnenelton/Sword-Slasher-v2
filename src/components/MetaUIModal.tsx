@@ -26,6 +26,20 @@ export const MetaUIModal: React.FC<Props> = ({ isOpen, onClose, onOpenJsParity }
   const docs = bejsonEngine.getAllDocuments();
   const schemaKeys = Array.from(docs.keys());
 
+  const projectMetaDoc = docs.get('project_meta');
+  const metaRecord = projectMetaDoc && Array.isArray(projectMetaDoc.Values) && projectMetaDoc.Values.length > 0
+    ? projectMetaDoc.Values[0]
+    : null;
+  const getMetaField = (fieldName: string, fallback: string): string => {
+    if (!projectMetaDoc || !metaRecord || !Array.isArray(projectMetaDoc.Fields)) return fallback;
+    const idx = projectMetaDoc.Fields.findIndex(f => f && typeof f.name === 'string' && f.name.trim() === fieldName);
+    if (idx < 0 || idx >= metaRecord.length || metaRecord[idx] === undefined || metaRecord[idx] === null) return fallback;
+    return String(metaRecord[idx]).trim() || fallback;
+  };
+  const projectName = getMetaField('proj_slug_code', 'Sword_Slasher_RPG_Shadow_Link_Awakening');
+  const projectVersion = getMetaField('proj_version_semver', '1.0.68');
+  const projectSchemaStd = getMetaField('proj_schema_standard', 'BEJSON 105 Schema v2.0.0-105');
+
   const selectedDoc = docs.get(selectedSchemaKey);
   const rawPayload = selectedDoc ? JSON.stringify(selectedDoc, null, 2) : '{}';
 
@@ -46,7 +60,7 @@ export const MetaUIModal: React.FC<Props> = ({ isOpen, onClose, onOpenJsParity }
   };
 
   const handleSaveZip = () => {
-    const bundle: { [key: string]: any } = {};
+    const bundle: Record<string, unknown> = {};
     docs.forEach((v, k) => {
       bundle[k] = v;
     });
@@ -54,16 +68,22 @@ export const MetaUIModal: React.FC<Props> = ({ isOpen, onClose, onOpenJsParity }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'bejson_105_schemas_package_128.json';
+    a.download = `bejson_105_schemas_package_${schemaKeys.length}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="fixed inset-0 z-50 w-screen h-screen bg-black/95 backdrop-blur-xl flex items-center justify-center p-4 md:p-8 font-mono text-white select-none overflow-hidden">
-      <div className="bg-zinc-950 border border-white/10 rounded-2xl max-w-3xl w-full h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 w-full h-[100dvh] bg-black/95 backdrop-blur-xl flex items-center justify-center p-2 sm:p-4 md:p-8 font-mono text-white select-none overflow-hidden"
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        className="bg-zinc-950 border border-white/10 rounded-2xl max-w-3xl w-full max-h-[90dvh] h-[88dvh] flex flex-col shadow-2xl overflow-hidden"
+      >
         {/* Modal Header */}
-        <div className="bg-zinc-900/90 border-b border-white/10 p-4 px-6 flex items-center justify-between">
+        <div className="shrink-0 bg-zinc-900/90 border-b border-white/10 p-3.5 sm:p-4 sm:px-6 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 bg-red-500/10 border border-red-500/20 rounded-lg flex items-center justify-center">
               <User className="w-4 h-4 text-red-400" />
@@ -81,10 +101,10 @@ export const MetaUIModal: React.FC<Props> = ({ isOpen, onClose, onOpenJsParity }
         </div>
 
         {/* Three-Tab Header Bar */}
-        <div className="bg-zinc-900/60 border-b border-white/10 px-6 pt-2 flex gap-2">
+        <div className="shrink-0 bg-zinc-900/60 border-b border-white/10 px-3 sm:px-6 pt-2 flex gap-1.5 sm:gap-2 overflow-x-auto whitespace-nowrap touch-pan-x">
           <button
             onClick={() => setActiveTab('about')}
-            className={`px-4 py-2 text-xs font-bold rounded-t-lg flex items-center gap-2 border-t border-x cursor-pointer transition-colors ${
+            className={`px-3 sm:px-4 py-2 text-xs font-bold rounded-t-lg flex items-center gap-2 border-t border-x cursor-pointer transition-colors shrink-0 ${
               activeTab === 'about'
                 ? 'bg-zinc-950 text-white border-white/10'
                 : 'bg-zinc-900 text-zinc-400 border-transparent hover:text-zinc-200'
@@ -94,7 +114,7 @@ export const MetaUIModal: React.FC<Props> = ({ isOpen, onClose, onOpenJsParity }
           </button>
           <button
             onClick={() => setActiveTab('changelog')}
-            className={`px-4 py-2 text-xs font-bold rounded-t-lg flex items-center gap-2 border-t border-x cursor-pointer transition-colors ${
+            className={`px-3 sm:px-4 py-2 text-xs font-bold rounded-t-lg flex items-center gap-2 border-t border-x cursor-pointer transition-colors shrink-0 ${
               activeTab === 'changelog'
                 ? 'bg-zinc-950 text-white border-white/10'
                 : 'bg-zinc-900 text-zinc-400 border-transparent hover:text-zinc-200'
@@ -104,7 +124,7 @@ export const MetaUIModal: React.FC<Props> = ({ isOpen, onClose, onOpenJsParity }
           </button>
           <button
             onClick={() => setActiveTab('assets')}
-            className={`px-4 py-2 text-xs font-bold rounded-t-lg flex items-center gap-2 border-t border-x cursor-pointer transition-colors ${
+            className={`px-3 sm:px-4 py-2 text-xs font-bold rounded-t-lg flex items-center gap-2 border-t border-x cursor-pointer transition-colors shrink-0 ${
               activeTab === 'assets'
                 ? 'bg-zinc-950 text-white border-white/10'
                 : 'bg-zinc-900 text-zinc-400 border-transparent hover:text-zinc-200'
@@ -115,7 +135,7 @@ export const MetaUIModal: React.FC<Props> = ({ isOpen, onClose, onOpenJsParity }
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 p-6 overflow-y-auto bg-zinc-950 text-zinc-300 text-xs">
+        <div className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto overscroll-contain touch-pan-y bg-zinc-950 text-zinc-300 text-xs">
           {/* TAB 1: ABOUT / ACCOUNT */}
           {activeTab === 'about' && (
             <div className="space-y-6">
@@ -137,11 +157,23 @@ export const MetaUIModal: React.FC<Props> = ({ isOpen, onClose, onOpenJsParity }
                 <h3 className="text-xs font-bold text-white uppercase text-red-400">
                   PROJECT METADATA & SYSTEM SPEC
                 </h3>
-                <div><span className="text-zinc-500 font-semibold">Application Name:</span> <span className="text-white font-bold">Sword_Slasher_RPG_Shadow_Link_Awakening</span></div>
-                <div><span className="text-zinc-500 font-semibold">Active Version:</span> <span className="text-white font-bold">1.0.28 (Package 128)</span></div>
-                <div><span className="text-zinc-500 font-semibold">Gaming Library Family:</span> <span className="text-emerald-400 font-bold font-mono">lib_bejson_gamingss2_engine</span></div>
-                <div><span className="text-zinc-500 font-semibold">Specification Standard:</span> <span className="text-white font-bold">BEJSON 105 Schema v2.0.0-105</span></div>
-                <div><span className="text-zinc-500 font-semibold">Release Date:</span> <span className="text-white">November 2, 2026</span></div>
+                <div><span className="text-zinc-500 font-semibold">Application Name:</span> <span className="text-white font-bold">{projectName}</span></div>
+                <div><span className="text-zinc-500 font-semibold">Active Version:</span> <span className="text-white font-bold">{projectVersion} ({schemaKeys.length} BEJSON Datasets Loaded)</span></div>
+                <div><span className="text-zinc-500 font-semibold">Gaming Library Family:</span> <span className="text-emerald-400 font-bold font-mono">lib_bejson_Gaming_*</span></div>
+                <div><span className="text-zinc-500 font-semibold">Specification Standard:</span> <span className="text-white font-bold">{projectSchemaStd}</span></div>
+                {onOpenJsParity && (
+                  <div className="pt-2">
+                    <button
+                      onClick={() => {
+                        onClose();
+                        onOpenJsParity();
+                      }}
+                      className="px-3 py-1.5 bg-[#DE2626] hover:bg-red-700 text-white rounded-lg text-xs font-bold uppercase cursor-pointer transition-colors"
+                    >
+                      OPEN ENGINE SYSTEM & PARITY MENU
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -151,13 +183,13 @@ export const MetaUIModal: React.FC<Props> = ({ isOpen, onClose, onOpenJsParity }
             <div className="space-y-4 font-mono">
               <div className="p-4 bg-zinc-900/60 border border-white/5 rounded-xl space-y-3">
                 <div className="border-b border-white/5 pb-2">
-                  <span className="text-xs font-bold text-red-400">Version 1.0.28 (Package 128)</span>
-                  <span className="text-[11px] text-zinc-500 ml-2">2026-11-02</span>
+                  <span className="text-xs font-bold text-red-400">Version {projectVersion}</span>
+                  <span className="text-[11px] text-zinc-500 ml-2">BEJSON 105 Runtime</span>
                 </div>
                 <ul className="list-disc list-inside space-y-1 text-zinc-300 text-[11px]">
-                  <li>Transitioned to Sword Slasher 2 (SS2) modular engine architecture (`lib_bejson_gamingss2_engine` family).</li>
-                  <li>Replaced obsolete live parity runner with Gemini AI Engine Architect Advisor modal.</li>
-                  <li>Full screen system menu overlay with seamless dark transparent borders and clean minimal padding.</li>
+                  <li>Full BEJSON 105 combat matrix (4 swords, 4 tunics, 3 shields, 4-HP heart system).</li>
+                  <li>Corrupted Hyrule Home World, Ganon&apos;s Tower Chamber of Rifts, and 4 dormant dimension maps.</li>
+                  <li>Modular viewport renderers, decoupled cutscene PPU renderer, and unified parity exports.</li>
                 </ul>
               </div>
             </div>

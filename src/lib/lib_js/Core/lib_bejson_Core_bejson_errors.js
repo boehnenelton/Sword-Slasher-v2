@@ -1,3 +1,4 @@
+// @bejson:mod id=bejson_errors
 /**
  * Library:        lib_bejson_Core_bejson_errors.js
  * Family:         Core
@@ -7,8 +8,8 @@
  * Author:         Elton Boehnen
  * Contact:        eltonboehnen@gmail.com | boehnenelton2024.pages.dev | github.com/boehnenelton
  * Format_Creator: Elton Boehnen
- * RELATIONAL_ID:  fbb31187-7f51-4d63-85fe-320b9c179a56
- * Release_Version: 301
+ * RELATIONAL_ID:  2ab7e745-3545-49f1-a562-3a486671dcb3
+ * Release_Version: 320
  *
  * Changelog:
  *   2.4.0 - 2026-10-03: Added 105-series codes mirroring PY/SH registries:
@@ -102,6 +103,11 @@ const BEJSON_ERRORS = {
     E_UPGRADE_VALIDATION_FAILED: 83,
     E_DUPLICATE_FIELD_NAME: 84,
     E_DUPLICATE_FIELD_UUID: 85,
+    // SF (105SF / 105SF) & legacy DB isolation (86-89)
+    E_SF_ENTITY_KEY_MISMATCH: 86,
+    E_SF_INVALID_ENTITY_NAME: 87,
+    E_SF_DUPLICATE_RECORD_UUID: 88,
+    E_SF_DEPRECATED_DB_REDIRECT: 89,
 
     // Core nesting (130-159)
     E_NESTING_INVALID_CELL:               130,

@@ -169,7 +169,9 @@ export class BejsonGamingEngine {
         try {
           const invJson = bejsonCore.getFieldValue('actors', row, 'actor_inventory_item_uuids_json');
           inv = invJson ? JSON.parse(invJson) : [];
-        } catch (_) {}
+        } catch (err) {
+          console.warn('[BejsonGamingEngine] Failed parsing actor_inventory_item_uuids_json:', err);
+        }
 
         return {
           uuid: bejsonCore.getFieldValue('actors', row, 'actor_uuid'),
@@ -258,19 +260,25 @@ export class BejsonGamingEngine {
       try {
         const rawJson = bejsonCore.getFieldValue('biomes', row, 'biome_audio_profile_json');
         if (rawJson) audioProf = JSON.parse(rawJson);
-      } catch (_) {}
+      } catch (err) {
+        console.warn('[BejsonGamingEngine] Failed parsing biome_audio_profile_json:', err);
+      }
 
       let clusterRules = {};
       try {
         const raw = bejsonCore.getFieldValue('biomes', row, 'biome_cluster_rules_json');
         if (raw) clusterRules = JSON.parse(raw);
-      } catch (_) {}
+      } catch (err) {
+        console.warn('[BejsonGamingEngine] Failed parsing biome_cluster_rules_json:', err);
+      }
 
       let scatterRules = {};
       try {
         const raw = bejsonCore.getFieldValue('biomes', row, 'biome_scatter_rules_json');
         if (raw) scatterRules = JSON.parse(raw);
-      } catch (_) {}
+      } catch (err) {
+        console.warn('[BejsonGamingEngine] Failed parsing biome_scatter_rules_json:', err);
+      }
 
       return {
         uuid: bejsonCore.getFieldValue('biomes', row, 'biome_uuid'),

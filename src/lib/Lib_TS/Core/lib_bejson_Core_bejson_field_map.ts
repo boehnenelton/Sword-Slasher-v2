@@ -1,3 +1,4 @@
+// @bejson:mod id=bejson_field_map deps=bejson_types
 /**
  * Library:        lib_bejson_Core_bejson_field_map.ts
  * Family:         Core
@@ -7,8 +8,8 @@
  * Author:         Elton Boehnen
  * Contact:        eltonboehnen@gmail.com | boehnenelton2024.pages.dev | github.com/boehnenelton
  * Format_Creator: Elton Boehnen
- * RELATIONAL_ID:  fbb31187-7f51-4d63-85fe-320b9c179a56
- * Release_Version: 301
+ * RELATIONAL_ID:  5619d35e-6240-4fd8-ba9b-92301df52c55
+ * Release_Version: 320
  *
  * Changelog:
  *   2.4.0 - ONE self-maintaining cache for every lookup (mirrors Python core
@@ -50,7 +51,7 @@ export type FieldMap105 = {
     byNameRow: Map<string, number>;
 };
 
-const _105_SERIES = ['105', '105a', '105db'];
+const _105_SERIES = ['105', '105a'];
 
 type _Entry = { fp: string; map: FieldMap105; plain: FieldMap };
 
@@ -65,7 +66,7 @@ let _CACHE: WeakMap<object, _Entry> = new WeakMap();
  */
 function _absCol(doc: BEJSONDocument, i: number): number {
     const v = doc.Format_Version;
-    if (v === '105db') return i === 0 ? 0 : i + 1;
+    
     return _105_SERIES.indexOf(v as string) !== -1 ? i + 1 : i;
 }
 

@@ -1,12 +1,13 @@
+// @bejson:mod id=bejson_path_guard
 /**
  * Library:         lib_bejson_Core_bejson_path_guard.js
  * Family:          Core
  * Description:     Path confinement guard preventing root escape, traversal, and null-byte injection in Node.js.
  * Version:         1.0.0
- * Release_Version: 301
+ * Release_Version: 320
  * Date:            2026-11-24
  * Author:          Elton Boehnen · boehnenelton2024@gmail.com · boehnenelton2024.pages.dev · github.com/boehnenelton
- * RELATIONAL_ID:   fbb31187-7f51-4d63-85fe-320b9c179a56
+ * RELATIONAL_ID:   c281cdbb-05b1-4161-848e-c325b17220d4
  * License:         PolyForm-Noncommercial-1.0.0
  */
 "use strict";

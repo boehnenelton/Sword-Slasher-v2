@@ -1,3 +1,4 @@
+// @bejson:mod id=bejson_validators deps=bejson_errors,bejson_types,bejson_validator
 /**
  * Library:        lib_bejson_Core_bejson_validators.ts
  * Family:         Core
@@ -7,24 +8,24 @@
  * Author:         Elton Boehnen
  * Contact:        eltonboehnen@gmail.com | boehnenelton2024.pages.dev | github.com/boehnenelton
  * Format_Creator: Elton Boehnen
- * RELATIONAL_ID:  fbb31187-7f51-4d63-85fe-320b9c179a56
- * Release_Version: 301
+ * RELATIONAL_ID:  5db07560-a68d-444d-8537-8d12345f3bb1
+ * Release_Version: 320
  *
  * Changelog:
  *   2.3.0 - 105<->104 parity (port of Python validator 3.4.0): 105-series now
  *           enforces everything its 104 base enforces -- row length
- *           (len(Fields)+1), value types (offset-aware, 105db included),
- *           Records_Type count (105/105a exactly 1, 105db 2+), 105a
- *           primitives-only, 105db Record_Type_Parent rules (first field,
+ *           (len(Fields)+1), value types (offset-aware, 105 included),
+ *           Records_Type count (105/105a exactly 1, 105 2+), 105a
+ *           primitives-only, 105 Record_Type_Parent rules (first field,
  *           per-field owner, discriminator at column 0), and the custom-header
- *           rules (105/105db forbid, 105a allows). New exports
+ *           rules (105/105 forbid, 105a allows). New exports
  *           check105Values(), check105UuidFormat() (advisory warnings only),
  *           valueTypeProblem(), rowColumn(). check105StrictIntegrity() now
  *           includes check105Values(). 104-series behaviour unchanged.
  *   2.2.0 - REMOVED check105SchemaConstraints() and its wrapper/call site in
  *           validateDocument(), plus the now-unused E105/BEJSONValue imports,
  *           per Be25. check105StrictIntegrity() is untouched.
- *   2.1.0 - Phase 2.7 TS parity: validVersions widened to 105/105a/105db;
+ *   2.1.0 - Phase 2.7 TS parity: validVersions widened to 105/105a/105;
  *           check105StrictIntegrity() and check105SchemaConstraints()
  *           added and wired into validateDocument() as a guarded branch
  *           replacing _checkValues() for 105-series (same reason as the
@@ -44,6 +45,30 @@ import {
   BEJSONValidationError,
   BEJSON_VALIDATION_CODES as E,
 } from "./lib_bejson_Core_bejson_types";
+import * as fs from "fs";
+import {
+  E_DUPLICATE_FIELD_NAME,
+  E_DUPLICATE_FIELD_UUID,
+  E_FIELD_INTEGRITY_MISMATCH,
+  E_INVALID_FIELDS,
+  E_INVALID_FORMAT,
+  E_INVALID_FORMAT_CREATOR,
+  E_INVALID_JSON,
+  E_INVALID_RECORDS_TYPE,
+  E_INVALID_VALUES,
+  E_INVALID_VERSION,
+  E_MFDB_FK_INVALID_ON_DELETE,
+  E_MFDB_FK_TARGET_ENTITY_UNKNOWN,
+  E_MFDB_FK_UNRESOLVED,
+  E_RECORD_LENGTH_MISMATCH,
+  E_RECORD_NOT_FOUND,
+  E_RESERVED_KEY_COLLISION,
+  E_SF_DUPLICATE_RECORD_UUID,
+  E_SF_ENTITY_KEY_MISMATCH,
+  E_SF_INVALID_ENTITY_NAME,
+  E_TYPE_MISMATCH,
+} from "./lib_bejson_Core_bejson_errors";
+
 
 const FIELD_MAP_KEY = "_bejson_field_map";
 const IN_MEMORY_ONLY_KEYS: ReadonlySet<string> = new Set(["_nestingFieldMap"]);
@@ -83,6 +108,14 @@ export function validateDocument(doc: unknown): ValidationResult {
 
   const d = doc as Record<string, unknown>;
 
+  if (d.Format_Version === "105SF") {
+    const sfRes = validateSFDocument(d, { persisted: false, strict_fk: true });
+    for (const err of sfRes.errors) {
+      _err(result, err.code as unknown as typeof E.INVALID_VALUES, err.message);
+    }
+    return result;
+  }
+
   _checkFieldMapCache(d, result);
   _checkReservedKeys(d, result);
 
@@ -101,11 +134,11 @@ export function validateDocument(doc: unknown): ValidationResult {
   if (!result.valid) return result;
 
   // Step 5: Values array. 105-series has a reserved record_uuid (+
-  // discriminator for 105db) column that _checkValues's raw positional
+  // discriminator for 105) column that _checkValues's raw positional
   // length/type check does not account for -- skip it for 105-series and
   // run the dedicated 105 checks instead (mirrors the Python validator's
   // exact same guard, added for the exact same reason).
-  const is105Series = bej.Format_Version === "105" || bej.Format_Version === "105a" || bej.Format_Version === "105db";
+  const is105Series = bej.Format_Version === "105" || bej.Format_Version === "105a";
   if (!is105Series) {
     _checkValues(bej, result);
   } else {
@@ -116,16 +149,16 @@ export function validateDocument(doc: unknown): ValidationResult {
 
   // Step 6: version-specific rules. Unchanged for 104-series; 105-series
   // never reaches any of these three (each one gates on the literal
-  // "104"/"104a"/"104db" string), same bypass behavior as Python.
+  // "105"/"105a"/"105SF" string), same bypass behavior as Python.
   switch (bej.Format_Version) {
-    case "104":
+    case "105":
       _check104Specific(bej, result);
       break;
-    case "104a":
-      _check104aSpecific(bej, result);
+    case "105a":
+      _check105aSpecific(bej, result);
       break;
-    case "104db":
-      _check104dbSpecific(bej, result);
+    case "105SF":
+      _check105SFSpecific(bej, result);
       break;
   }
 
@@ -136,30 +169,30 @@ export function validate104(doc: unknown): ValidationResult {
   const result = validateDocument(doc);
   if (result.valid) {
     const bej = doc as BEJSONDocument;
-    if (bej.Format_Version !== "104") {
-      _err(result, E.INVALID_FORMAT_VERSION, "Expected Format_Version \"104\", got \"" + bej.Format_Version + "\".");
+    if (bej.Format_Version !== "105") {
+      _err(result, E.INVALID_FORMAT_VERSION, "Expected Format_Version \"105\", got \"" + bej.Format_Version + "\".");
     }
   }
   return result;
 }
 
-export function validate104a(doc: unknown): ValidationResult {
+export function validate105a(doc: unknown): ValidationResult {
   const result = validateDocument(doc);
   if (result.valid) {
     const bej = doc as BEJSONDocument;
-    if (bej.Format_Version !== "104a") {
-      _err(result, E.INVALID_FORMAT_VERSION, "Expected Format_Version \"104a\", got \"" + bej.Format_Version + "\".");
+    if (bej.Format_Version !== "105a") {
+      _err(result, E.INVALID_FORMAT_VERSION, "Expected Format_Version \"105a\", got \"" + bej.Format_Version + "\".");
     }
   }
   return result;
 }
 
-export function validate104db(doc: unknown): ValidationResult {
+export function validate105SF(doc: unknown): ValidationResult {
   const result = validateDocument(doc);
   if (result.valid) {
     const bej = doc as BEJSONDocument;
-    if (bej.Format_Version !== "104db") {
-      _err(result, E.INVALID_FORMAT_VERSION, "Expected Format_Version \"104db\", got \"" + bej.Format_Version + "\".");
+    if (bej.Format_Version !== "105SF") {
+      _err(result, E.INVALID_FORMAT_VERSION, "Expected Format_Version \"105SF\", got \"" + bej.Format_Version + "\".");
     }
   }
   return result;
@@ -200,7 +233,7 @@ function _checkTopLevel(doc: BEJSONDocument, r: ValidationResult): void {
     _err(r, E.INVALID_FORMAT_VALUE, "Format must be \"BEJSON\", got \"" + doc.Format + "\".", "Format");
   }
 
-  const validVersions = ["104", "104a", "104db", "105", "105a", "105db"];
+  const validVersions = ["105", "105a", "105SF"];
   if (!validVersions.includes(doc.Format_Version as string)) {
     _err(r, E.INVALID_FORMAT_VERSION, "Format_Version must be one of " + JSON.stringify(validVersions) + ", got \"" + doc.Format_Version + "\".", "Format_Version");
   }
@@ -295,14 +328,14 @@ function _checkValues(doc: BEJSONDocument, r: ValidationResult): void {
 }
 
 // ---------------------------------------------------------------------------
-// Format 105 ("Integrity Era") checks -- 105/105a/105db only. Mirrors
+// Format 105 ("Integrity Era") checks -- 105/105a/105 only. Mirrors
 // lib_bejson_Core_bejson_validator.py's bejson_validator_check_105_
 // strict_integrity() exactly (same logic, numeric error codes instead of Python's string
 // codes, matching this file's own ValidationError.code: number contract).
 // ---------------------------------------------------------------------------
 
-function _is105Multi(doc: BEJSONDocument): boolean {
-  return doc.Format_Version === "105db";
+function _is105Multi(_doc: BEJSONDocument): boolean {
+  return false;
 }
 
 /**
@@ -367,9 +400,8 @@ export function valueTypeProblem(val: unknown, type: string): string | null {
   }
 }
 
-/** Absolute Values-row column of Fields[fieldIdx]: i (104-series), i+1 (105/105a), 0 for 105db Fields[0] else i+1. */
+/** Absolute Values-row column of Fields[fieldIdx]: i (104-series), i+1 (105/105a), 0 for 105 Fields[0] else i+1. */
 export function rowColumn(version: string, fieldIdx: number): number {
-  if (version === "105db") return fieldIdx === 0 ? 0 : fieldIdx + 1;
   return fieldIdx + (version === "105" || version === "105a" ? 1 : 0);
 }
 
@@ -426,7 +458,7 @@ export function check105UuidFormat(doc: BEJSONDocument): string[] {
       warnings.push("field_uuid " + JSON.stringify(u) + " on field " + JSON.stringify(f.name) + " is not a UUIDv4");
     }
   }
-  const uuidCol = doc.Format_Version === "105db" ? 1 : 0;
+  const uuidCol = 0;
   (Array.isArray(doc.Values) ? doc.Values : []).forEach((row, i) => {
     if (Array.isArray(row) && row.length > uuidCol) {
       const u = row[uuidCol];
@@ -438,7 +470,7 @@ export function check105UuidFormat(doc: BEJSONDocument): string[] {
   return warnings;
 }
 
-/** 105-series mirrors of the 104/104a/104db version rules (Records_Type count, custom headers, 105a primitives, 105db RTP rules). */
+/** 105-series mirrors of the 104/105a/105SF version rules (Records_Type count, custom headers, 105a primitives, 105 RTP rules). */
 function _check105Specific(doc: BEJSONDocument, r: ValidationResult): void {
   const v = doc.Format_Version as string;
   const count = doc.Records_Type.length;
@@ -448,7 +480,7 @@ function _check105Specific(doc: BEJSONDocument, r: ValidationResult): void {
     _err(r, E.INVALID_RECORDS_TYPE, v + " requires 2+ types", "Records_Type");
   }
 
-  if (v === "105" || v === "105db") {
+  if (v === "105") {
     for (const key of Object.keys(doc)) {
       if (FORBIDDEN_CUSTOM_KEYS_104.has(key as typeof MANDATORY_KEYS[number]) || key === "Parent_Hierarchy" || key.startsWith("_")) continue;
       _err(r, E.FORBIDDEN_CUSTOM_KEY, "Custom key \"" + key + "\" forbidden in " + v, key);
@@ -461,26 +493,6 @@ function _check105Specific(doc: BEJSONDocument, r: ValidationResult): void {
         _err(r, E.INVALID_FIELDS, "105a forbids complex type: " + field.type, field.name);
       }
     }
-  }
-
-  if (v === "105db") {
-    if (doc.Fields.length === 0 || doc.Fields[0].name !== "Record_Type_Parent") {
-      _err(r, E.INVALID_RECORD_TYPE_PARENT, "105db first field must be 'Record_Type_Parent'", "Fields");
-      return;
-    }
-    for (let i = 1; i < doc.Fields.length; i++) {
-      const f = doc.Fields[i];
-      if (!("Record_Type_Parent" in f)) {
-        _err(r, E.INVALID_RECORD_TYPE_PARENT, "Field '" + f.name + "' missing Record_Type_Parent in 105db", f.name);
-      }
-    }
-    const valid = new Set(doc.Records_Type);
-    (Array.isArray(doc.Values) ? doc.Values : []).forEach((row, i) => {
-      if (!Array.isArray(row) || row.length === 0) return;
-      if (!valid.has(row[0] as string)) {
-        _err(r, E.INVALID_RECORD_TYPE_PARENT, "Invalid Record_Type_Parent '" + row[0] + "' at row " + i, "Record_Type_Parent", i);
-      }
-    });
   }
 }
 
@@ -514,16 +526,16 @@ function _check104Specific(doc: BEJSONDocument, r: ValidationResult): void {
 }
 
 // ---------------------------------------------------------------------------
-// Step 6b — 104a-specific rules
+// Step 6b — 105a-specific rules
 // ---------------------------------------------------------------------------
 
 const PRIMITIVE_TYPES: BEJSONPrimitiveType[] = ["string", "integer", "number", "boolean"];
 const PASCAL_CASE_RE = /^[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)*$/;
 
-function _check104aSpecific(doc: BEJSONDocument, r: ValidationResult): void {
+function _check105aSpecific(doc: BEJSONDocument, r: ValidationResult): void {
   // Single record type
   if (doc.Records_Type.length !== 1) {
-    _err(r, E.VERSION_CONSTRAINT, "BEJSON 104a requires exactly one Records_Type entry.", "Records_Type");
+    _err(r, E.VERSION_CONSTRAINT, "BEJSON 105a requires exactly one Records_Type entry.", "Records_Type");
   }
 
   // Fields must be primitive-only
@@ -531,7 +543,7 @@ function _check104aSpecific(doc: BEJSONDocument, r: ValidationResult): void {
     const field = doc.Fields[i];
     if (!PRIMITIVE_TYPES.includes(field.type as BEJSONPrimitiveType)) {
       _err(r, E.VERSION_CONSTRAINT,
-        "BEJSON 104a: Fields[" + i + "].type \"" + field.type + "\" is not a primitive type.", field.name);
+        "BEJSON 105a: Fields[" + i + "].type \"" + field.type + "\" is not a primitive type.", field.name);
     }
   }
 
@@ -540,41 +552,41 @@ function _check104aSpecific(doc: BEJSONDocument, r: ValidationResult): void {
     if (FORBIDDEN_CUSTOM_KEYS_104.has(key as typeof MANDATORY_KEYS[number])) continue;
     if (key.startsWith("_")) continue; // checked by _checkFieldMapCache / _checkReservedKeys
     if (key === "Parent_Hierarchy") {
-      // Parent_Hierarchy is not defined for 104a but not strictly forbidden;
+      // Parent_Hierarchy is not defined for 105a but not strictly forbidden;
       // emit a warning rather than an error since the spec is silent here.
       continue;
     }
     if (!PASCAL_CASE_RE.test(key)) {
       _err(r, E.INVALID_CUSTOM_KEY,
-        "BEJSON 104a: custom header \"" + key + "\" must be PascalCase.", key);
+        "BEJSON 105a: custom header \"" + key + "\" must be PascalCase.", key);
     }
   }
 }
 
 // ---------------------------------------------------------------------------
-// Step 6c — 104db-specific rules
+// Step 6c — 105SF-specific rules
 // ---------------------------------------------------------------------------
 
-function _check104dbSpecific(doc: BEJSONDocument, r: ValidationResult): void {
+function _check105SFSpecific(doc: BEJSONDocument, r: ValidationResult): void {
   // Two or more record types
   if (doc.Records_Type.length < 2) {
-    _err(r, E.VERSION_CONSTRAINT, "BEJSON 104db requires at least two Records_Type entries.", "Records_Type");
+    _err(r, E.VERSION_CONSTRAINT, "BEJSON 105SF requires at least two Records_Type entries.", "Records_Type");
   }
 
   // No custom top-level keys (not even Parent_Hierarchy)
   for (const key of Object.keys(doc)) {
     if (!FORBIDDEN_CUSTOM_KEYS_104.has(key as typeof MANDATORY_KEYS[number]) && !key.startsWith("_")) {
-      _err(r, E.FORBIDDEN_CUSTOM_KEY, "BEJSON 104db forbids custom top-level key: \"" + key + "\".", key);
+      _err(r, E.FORBIDDEN_CUSTOM_KEY, "BEJSON 105SF forbids custom top-level key: \"" + key + "\".", key);
     }
   }
 
   // First field must be Record_Type_Parent: string
   if (doc.Fields.length === 0 || doc.Fields[0].name !== "Record_Type_Parent") {
-    _err(r, E.MISSING_DISCRIMINATOR, "BEJSON 104db: first field must be named \"Record_Type_Parent\".", "Fields");
+    _err(r, E.MISSING_DISCRIMINATOR, "BEJSON 105SF: first field must be named \"Record_Type_Parent\".", "Fields");
     return; // can't continue safely
   }
   if (doc.Fields[0].type !== "string") {
-    _err(r, E.MISSING_DISCRIMINATOR, "BEJSON 104db: Record_Type_Parent field type must be \"string\".", "Record_Type_Parent");
+    _err(r, E.MISSING_DISCRIMINATOR, "BEJSON 105SF: Record_Type_Parent field type must be \"string\".", "Record_Type_Parent");
   }
 
   // Every field except Record_Type_Parent must have Record_Type_Parent property
@@ -583,10 +595,10 @@ function _check104dbSpecific(doc: BEJSONDocument, r: ValidationResult): void {
     const field = doc.Fields[i];
     if (!field.Record_Type_Parent) {
       _err(r, E.MISSING_DISCRIMINATOR,
-        "BEJSON 104db: Fields[" + i + "] (\"" + field.name + "\") is missing Record_Type_Parent assignment.", field.name);
+        "BEJSON 105SF: Fields[" + i + "] (\"" + field.name + "\") is missing Record_Type_Parent assignment.", field.name);
     } else if (!validEntities.has(field.Record_Type_Parent)) {
       _err(r, E.VERSION_CONSTRAINT,
-        "BEJSON 104db: Fields[" + i + "].Record_Type_Parent \"" + field.Record_Type_Parent + "\" is not in Records_Type.", field.name);
+        "BEJSON 105SF: Fields[" + i + "].Record_Type_Parent \"" + field.Record_Type_Parent + "\" is not in Records_Type.", field.name);
     }
   }
 
@@ -665,3 +677,240 @@ function _warn(
 
 // Export _warn so mfdb_validators can reuse the pattern
 export { _warn as _emitWarning, _err as _emitError, _makeResult };
+
+// ===========================================================================
+// CONVERGED 105SF SINGLE-FILE MULTI-ENTITY VALIDATOR (Official Core: 105/105a/105SF)
+// ===========================================================================
+export interface SFValidationError {
+  code: number;
+  message: string;
+  entity?: string;
+  row?: number;
+  field_name?: string;
+}
+
+export interface SFValidationResult {
+  valid: boolean;
+  is_valid: boolean;
+  format_version: string | null;
+  errors: SFValidationError[];
+}
+
+export const SF_HEADER_KEYS = new Set(["Format", "Format_Version", "Format_Creator", "Records_Type"]);
+export const SF_IN_MEMORY_KEYS = new Set(["_bejson_field_map", "_bejson_field_map_fp", "_bejson_txn_active", "_bejson_txn_dirty"]);
+export const SF_ALLOWED_TYPES = new Set(["string", "integer", "number", "boolean", "array", "object"]);
+export const SF_ALLOWED_FK_ACTIONS = new Set(["restrict", "cascade", "null"]);
+export const SUPPORTED_SF_VERSIONS = new Set(["105SF"]);
+export const SF_ENTITY_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+export function isValidUuid4(value: unknown): value is string {
+  return typeof value === "string" && UUID_V4_RE.test(value.toLowerCase());
+}
+
+export function matchesType(value: unknown, expectedType: string): boolean {
+  if (value === null) return true;
+  if (expectedType === "string") return typeof value === "string";
+  if (expectedType === "boolean") return typeof value === "boolean";
+  if (expectedType === "integer") return typeof value === "number" && Number.isInteger(value);
+  if (expectedType === "number") return typeof value === "number" && Number.isFinite(value);
+  if (expectedType === "array") return Array.isArray(value);
+  if (expectedType === "object") return typeof value === "object" && value !== null && !Array.isArray(value);
+  return false;
+}
+
+export function validateSFDocument(
+  doc: unknown,
+  opts: { persisted?: boolean; strict_fk?: boolean } = {}
+): SFValidationResult {
+  const persisted = Boolean(opts.persisted);
+  const strictFk = opts.strict_fk !== undefined ? Boolean(opts.strict_fk) : true;
+  const errors: SFValidationError[] = [];
+  const addErr = (code: number, message: string, extra: Partial<SFValidationError> = {}) =>
+    errors.push({ code, message, ...extra });
+
+  if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
+    addErr(E_INVALID_JSON, "Root document must be a JSON object.");
+    return { valid: false, is_valid: false, format_version: null, errors };
+  }
+  const obj = doc as Record<string, unknown>;
+  if (obj.Format !== "BEJSON") addErr(E_INVALID_FORMAT, "Format must strictly equal 'BEJSON'.");
+  if (obj.Format_Creator !== "Elton Boehnen") addErr(E_INVALID_FORMAT_CREATOR, "Format_Creator must strictly equal 'Elton Boehnen'.");
+
+  const version = typeof obj.Format_Version === "string" ? obj.Format_Version : null;
+  if (!version || !SUPPORTED_SF_VERSIONS.has(version)) {
+    addErr(E_INVALID_VERSION, `SF validator requires Format_Version 105SF, got '${String(obj.Format_Version)}'.`);
+    return { valid: false, is_valid: false, format_version: version, errors };
+  }
+  const is105 = version === "105SF";
+
+  const recordsType = obj.Records_Type;
+  if (!Array.isArray(recordsType) || recordsType.length < 2) {
+    addErr(E_INVALID_RECORDS_TYPE, `${version} Records_Type must list at least 2 entities.`);
+    return { valid: false, is_valid: false, format_version: version, errors };
+  }
+
+  const seenEntities = new Set<string>();
+  for (const ent of recordsType) {
+    if (typeof ent !== "string" || !SF_ENTITY_NAME_RE.test(ent)) {
+      addErr(E_SF_INVALID_ENTITY_NAME, `Invalid entity identifier '${String(ent)}' in Records_Type.`);
+    } else if (seenEntities.has(ent)) {
+      addErr(E_SF_INVALID_ENTITY_NAME, `Duplicate entity '${ent}' in Records_Type.`);
+    } else {
+      seenEntities.add(ent);
+    }
+  }
+  if (errors.length > 0) return { valid: false, is_valid: false, format_version: version, errors };
+
+  const entityNames = recordsType as string[];
+  const expectedKeys = new Set<string>(SF_HEADER_KEYS);
+  for (const ent of entityNames) {
+    expectedKeys.add(`Fields_${ent}`);
+    expectedKeys.add(`Values_${ent}`);
+  }
+  const actualKeys = new Set(Object.keys(obj).filter((k) => persisted || !SF_IN_MEMORY_KEYS.has(k)));
+  const missing = [...expectedKeys].filter((k) => !actualKeys.has(k)).sort();
+  const extra = [...actualKeys].filter((k) => !expectedKeys.has(k)).sort();
+  if (missing.length) addErr(E_SF_ENTITY_KEY_MISMATCH, `Missing required keys: ${missing.join(", ")}`);
+  if (extra.length) addErr(E_SF_ENTITY_KEY_MISMATCH, `Unexpected top-level keys forbidden in ${version}: ${extra.join(", ")}`);
+  if (missing.length) return { valid: false, is_valid: false, format_version: version, errors };
+
+  const seenFieldUuids = new Set<string>();
+  const entitySpecs: Record<string, Array<[string, string, string | null]>> = Object.create(null);
+
+  for (const ent of entityNames) {
+    const rawFields = obj[`Fields_${ent}`];
+    if (!Array.isArray(rawFields) || rawFields.length === 0) {
+      addErr(E_INVALID_FIELDS, `Fields_${ent} must be a non-empty list.`, { entity: ent });
+      continue;
+    }
+    const seenNames = new Set<string>();
+    const specs: Array<[string, string, string | null]> = [];
+    for (let idx = 0; idx < rawFields.length; idx++) {
+      const fDef = rawFields[idx] as Record<string, unknown>;
+      if (typeof fDef !== "object" || fDef === null || Array.isArray(fDef)) {
+        addErr(E_INVALID_FIELDS, `Fields_${ent}[${idx}] must be an object.`, { entity: ent });
+        continue;
+      }
+      const fName = fDef.name;
+      const fType = fDef.type;
+      if (typeof fName !== "string" || !fName || fName.startsWith("_")) {
+        addErr(E_RESERVED_KEY_COLLISION, `Invalid or reserved '_' field name at Fields_${ent}[${idx}].`, { entity: ent, field_name: String(fName) });
+        continue;
+      }
+      if (is105 && fName === "record_uuid") {
+        addErr(E_RESERVED_KEY_COLLISION, `Field 'record_uuid' is implicit at row[0] and forbidden in Fields_${ent}.`, { entity: ent, field_name: fName });
+        continue;
+      }
+      if (seenNames.has(fName)) {
+        addErr(is105 ? E_DUPLICATE_FIELD_NAME : E_INVALID_FIELDS, `Duplicate field '${fName}' in Fields_${ent}.`, { entity: ent, field_name: fName });
+      } else {
+        seenNames.add(fName);
+      }
+      if (typeof fType !== "string" || !SF_ALLOWED_TYPES.has(fType)) {
+        addErr(E_INVALID_FIELDS, `Unsupported type '${String(fType)}' on '${ent}.${fName}'.`, { entity: ent, field_name: fName });
+      }
+      let fkTarget: string | null = null;
+      if (!is105) {
+        if (fDef.field_uuid !== undefined && fDef.field_uuid !== null) {
+          addErr(E_INVALID_FIELDS, `105SF field '${ent}.${fName}' forbids 105SF-only 'field_uuid'.`, { entity: ent, field_name: fName });
+        }
+        if ((fDef.fk_target_entity !== undefined && fDef.fk_target_entity !== null) || (fDef.fk_on_delete !== undefined && fDef.fk_on_delete !== null)) {
+          addErr(E_MFDB_FK_INVALID_ON_DELETE, `105SF field '${ent}.${fName}' forbids 105SF-only FK metadata.`, { entity: ent, field_name: fName });
+        }
+      }
+      if (is105) {
+        if (!isValidUuid4(fDef.field_uuid)) {
+          addErr(E_FIELD_INTEGRITY_MISMATCH, `Field '${ent}.${fName}' missing valid UUIDv4 field_uuid.`, { entity: ent, field_name: fName });
+        } else if (seenFieldUuids.has(fDef.field_uuid)) {
+          addErr(E_DUPLICATE_FIELD_UUID, `Duplicate document-wide field_uuid '${fDef.field_uuid}' on '${ent}.${fName}'.`, { entity: ent, field_name: fName });
+        } else {
+          seenFieldUuids.add(fDef.field_uuid);
+        }
+        fkTarget = typeof fDef.fk_target_entity === "string" ? fDef.fk_target_entity : null;
+        const fkAction = typeof fDef.fk_on_delete === "string" ? fDef.fk_on_delete : null;
+        if (fkTarget !== null) {
+          if (!seenEntities.has(fkTarget)) addErr(E_MFDB_FK_TARGET_ENTITY_UNKNOWN, `FK target '${fkTarget}' not in Records_Type.`, { entity: ent, field_name: fName });
+          if (fType !== "string") addErr(E_MFDB_FK_INVALID_ON_DELETE, `FK field '${ent}.${fName}' must have type 'string'.`, { entity: ent, field_name: fName });
+          if (!fkAction || !SF_ALLOWED_FK_ACTIONS.has(fkAction)) addErr(E_MFDB_FK_INVALID_ON_DELETE, `Invalid fk_on_delete on '${ent}.${fName}'.`, { entity: ent, field_name: fName });
+        } else if (fDef.fk_on_delete !== undefined && fDef.fk_on_delete !== null) {
+          addErr(E_MFDB_FK_INVALID_ON_DELETE, `Field '${ent}.${fName}' declares fk_on_delete without fk_target_entity.`, { entity: ent, field_name: fName });
+        }
+      }
+      specs.push([fName, String(fType), fkTarget]);
+    }
+    entitySpecs[ent] = specs;
+  }
+
+  const seenRecordUuids = new Set<string>();
+  const recordUuidsByEntity: Record<string, Set<string>> = Object.create(null);
+  for (const ent of entityNames) recordUuidsByEntity[ent] = new Set();
+  const fkChecks: Array<[string, number, string, string, string]> = [];
+  const rowOffset = is105 ? 1 : 0;
+
+  for (const ent of entityNames) {
+    const rawValues = obj[`Values_${ent}`];
+    if (!Array.isArray(rawValues)) {
+      addErr(E_INVALID_VALUES, `Values_${ent} must be a 2D list.`, { entity: ent });
+      continue;
+    }
+    const specs = entitySpecs[ent] || [];
+    const expectedWidth = specs.length + rowOffset;
+    for (let rowIdx = 0; rowIdx < rawValues.length; rowIdx++) {
+      const row = rawValues[rowIdx];
+      if (!Array.isArray(row)) {
+        addErr(E_INVALID_VALUES, `Values_${ent}[${rowIdx}] must be a list.`, { entity: ent, row: rowIdx });
+        continue;
+      }
+      if (row.length !== expectedWidth) {
+        addErr(E_RECORD_LENGTH_MISMATCH, `Values_${ent}[${rowIdx}] length ${row.length} != expected ${expectedWidth}.`, { entity: ent, row: rowIdx });
+        continue;
+      }
+      if (is105) {
+        const recUuid = row[0];
+        if (!isValidUuid4(recUuid)) {
+          addErr(E_RECORD_NOT_FOUND, `Values_${ent}[${rowIdx}][0] invalid UUIDv4 record_uuid.`, { entity: ent, row: rowIdx });
+        } else if (seenRecordUuids.has(recUuid)) {
+          addErr(E_SF_DUPLICATE_RECORD_UUID, `Duplicate document-wide record_uuid '${recUuid}'.`, { entity: ent, row: rowIdx });
+        } else {
+          seenRecordUuids.add(recUuid);
+          recordUuidsByEntity[ent].add(recUuid);
+        }
+      }
+      for (let colOffset = 0; colOffset < specs.length; colOffset++) {
+        const [fName, fType, fkTarget] = specs[colOffset];
+        const cell = row[colOffset + rowOffset];
+        if (!matchesType(cell, fType)) {
+          addErr(E_TYPE_MISMATCH, `Values_${ent}[${rowIdx}] field '${fName}' expected ${fType}.`, { entity: ent, row: rowIdx, field_name: fName });
+        } else if (is105 && strictFk && fkTarget !== null && typeof cell === "string") {
+          fkChecks.push([ent, rowIdx, fName, fkTarget, cell]);
+        }
+      }
+    }
+  }
+
+  if (is105 && strictFk) {
+    for (const [ent, rowIdx, fName, targetEnt, targetUuid] of fkChecks) {
+      if (recordUuidsByEntity[targetEnt] && !recordUuidsByEntity[targetEnt].has(targetUuid)) {
+        addErr(E_MFDB_FK_UNRESOLVED, `Dangling FK at Values_${ent}[${rowIdx}].${fName}: '${targetUuid}' not found in '${targetEnt}'.`, { entity: ent, row: rowIdx, field_name: fName });
+      }
+    }
+  }
+
+  return { valid: errors.length === 0, is_valid: errors.length === 0, format_version: version, errors };
+}
+
+export function validateSFFile(filePath: string, opts: { strict_fk?: boolean } = {}): SFValidationResult {
+  try {
+    const doc = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    return validateSFDocument(doc, { ...opts, persisted: true });
+  } catch (err) {
+    return { valid: false, is_valid: false, format_version: null, errors: [{ code: E_INVALID_JSON, message: String(err) }] };
+  }
+}
+
+export function sfValidatorCheckReferentialIntegrity(doc: unknown): SFValidationError[] {
+  if (typeof doc !== "object" || doc === null || (doc as Record<string, unknown>).Format_Version !== "105SF") return [];
+  const res = validateSFDocument(doc, { strict_fk: true });
+  const fkCodes = new Set([E_MFDB_FK_TARGET_ENTITY_UNKNOWN, E_MFDB_FK_INVALID_ON_DELETE, E_MFDB_FK_UNRESOLVED]);
+  return res.errors.filter((e) => fkCodes.has(e.code));
+}

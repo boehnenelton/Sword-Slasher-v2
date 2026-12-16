@@ -51,6 +51,34 @@
       28,
       null,
       "2026-11-23T23:55:00Z"
+    ],
+    [
+      "3cf77a77-c513-4b62-9b6c-4c161785d10c",
+      "WorldPortal",
+      "STEP_ON_TILE",
+      "overworld_to_ganons_tower",
+      "fa8b5962-afc8-439c-966a-470241c6d3f2",
+      144,
+      112,
+      "fa8b5962-afc8-439c-966a-470241c6d3f3",
+      16,
+      28,
+      null,
+      "2026-12-11T17:55:00Z"
+    ],
+    [
+      "3cf77a77-c513-4b62-9b6c-4c161785d10d",
+      "WorldPortal",
+      "STEP_ON_TILE",
+      "ganons_tower_exit_to_overworld",
+      "fa8b5962-afc8-439c-966a-470241c6d3f3",
+      16,
+      30,
+      "fa8b5962-afc8-439c-966a-470241c6d3f2",
+      144,
+      115,
+      null,
+      "2026-12-11T17:55:00Z"
     ]
   ]
 }

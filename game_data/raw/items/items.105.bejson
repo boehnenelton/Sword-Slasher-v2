@@ -45,8 +45,14 @@
       "required": true,
       "enum": [
         "BROADSWORD",
+        "SHORTSWORD",
+        "GREATSWORD",
+        "DOOMBLADE",
         "DAGGER",
         "BOW",
+        "CROSSBOW",
+        "TUNIC",
+        "SHIELD",
         "HEAL_POTION",
         "BUFF_ELIXIR",
         "PORTAL_KEY"
@@ -60,7 +66,9 @@
         "SLOT_SWORD",
         "SLOT_SHIELD",
         "SLOT_ARMOR",
+        "SLOT_TUNIC",
         "SLOT_TOOL",
+        "SLOT_Y_ITEM",
         "NONE"
       ]
     },
@@ -308,6 +316,54 @@
       "#6D28D9",
       "Tier 4 sovereign void armor minimizing incoming damage.",
       "2026-11-30T18:00:00Z"
+    ],
+    [
+      "b1050001-0001-4b00-8000-000000000009",
+      "ItemDefinition",
+      "SHIELD",
+      "SHIELD",
+      "SLOT_SHIELD",
+      "COMMON",
+      "shadow_shield",
+      "Shadow Shield",
+      0,
+      0,
+      0,
+      "#52525b",
+      "Basic starting dark buckler with 60% block absorption.",
+      "2026-12-08T08:10:00Z"
+    ],
+    [
+      "b1050001-0001-4b00-8000-000000000010",
+      "ItemDefinition",
+      "SHIELD",
+      "SHIELD",
+      "SLOT_SHIELD",
+      "UNCOMMON",
+      "royal_kite_shield",
+      "Royal Kite Shield",
+      0,
+      0,
+      0,
+      "#2563eb",
+      "High-coverage royal kite shield with 90% block absorption and knockback resistance.",
+      "2026-12-08T08:10:00Z"
+    ],
+    [
+      "b1050001-0001-4b00-8000-000000000011",
+      "ItemDefinition",
+      "SHIELD",
+      "SHIELD",
+      "SLOT_SHIELD",
+      "RARE",
+      "obsidian_shield",
+      "Obsidian Shield",
+      0,
+      0,
+      0,
+      "#DE2626",
+      "Forged obsidian shield granting full 100% block absorption on perfect timing.",
+      "2026-12-08T08:10:00Z"
     ]
   ]
 }

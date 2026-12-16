@@ -1,12 +1,13 @@
+// @bejson:mod id=bejson_state
 /**
  * Library:         lib_bejson_Core_bejson_state.ts
  * Family:          Core
- * Description:     State management container for BEJSON 104a/105a stores in TypeScript.
+ * Description:     State management container for BEJSON 105a stores in TypeScript.
  * Version:         1.0.0
- * Release_Version: 301
+ * Release_Version: 320
  * Date:            2026-11-24
  * Author:          Elton Boehnen · boehnenelton2024@gmail.com · boehnenelton2024.pages.dev · github.com/boehnenelton
- * RELATIONAL_ID:   fbb31187-7f51-4d63-85fe-320b9c179a56
+ * RELATIONAL_ID:   e95aa93a-2086-43dd-b5a9-1b15137e940e
  * License:         PolyForm-Noncommercial-1.0.0
  */
 export class BEJSONStateStore {

@@ -6,7 +6,7 @@
  * Version:         200113
  */
 
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from 'react';
 import { bejsonEngine, GameEventData } from '../engine/bejsonEngine';
 import { shadowEngine } from '../lib/lib_bejson_Gaming_shadow_engine';
 import { bejsonGaming } from '../lib/lib_bejson_Gaming_engine';
@@ -14,9 +14,24 @@ import { projectilePhysics, DroppedItem, ObjectCollisionBox } from '../lib/lib_b
 import { soundEngine } from '../engine/soundEngine';
 import { physicsEngine, KnockbackState } from '../engine/physicsEngine';
 import { screenEffects } from '../lib/lib_bejson_Gaming_screen_effects';
-import { spritePerspectiveEngine } from '../lib/lib_bejson_Viewport_sprites';
-import { spatialWorldEngine, SpatialCoordinateMath } from '../lib/lib_bejson_Gaming_spatial_world_engine';
+import { spatialWorldEngine } from '../lib/lib_bejson_Gaming_spatial_world_engine';
+import { CutsceneRuntimeBridge } from '../lib/lib_bejson_Gaming_cutscene_vm';
+import { ActiveDialogSnapshot } from '../lib/lib_bejson_Gaming_dialog_engine';
+import { combatEngine, CombatAffinity, ChargeAttackMode } from '../lib/lib_bejson_Gaming_combat_engine';
+import {
+  DestructibleProp,
+  EnemyState,
+  FloatingCombatText,
+  OtherProjectile,
+  SectorBannerState,
+  SlashAnimState,
+  SpinAnimState
+} from '../engine/viewportTypes';
+import { renderTerrainPass } from '../engine/viewportTerrainRenderer';
+import { renderEntityAndOverheadPasses } from '../engine/viewportEntityRenderer';
+import { renderHudAndAtmospherePasses } from '../engine/viewportHudRenderer';
 import { GamepadDeck } from './GamepadDeck';
+import { DialogueOverlay } from './DialogueOverlay';
 
 interface Props {
   onTriggerDialogue: (event: GameEventData) => void;
@@ -25,47 +40,12 @@ interface Props {
   onOpenSettings: () => void;
   onOpenWorldMap: () => void;
   isDebugMode?: boolean;
-}
-
-interface EnemyState {
-  id: string;
-  name: string;
-  type: 'slime' | 'guard';
-  x: number;
-  y: number;
-  hp: number;
-  maxHp: number;
-  attack: number;
-  facing: 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
-  hurtTime: number;
-  knockback: KnockbackState;
-}
-
-interface OtherProjectile {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  type: 'arrow' | 'bolt' | 'bomb';
-  timer: number;
-}
-
-interface DestructibleProp {
-  id: string;
-  x: number;
-  y: number;
-  type: 'pot' | 'bush' | 'pedestal';
-  destroyed: boolean;
-  icon?: string;
-  title?: string;
-  itemId?: string;
-}
-
-// Y-Renderable interface for 2.5D Top-to-Bottom depth sorting
-interface RenderableEntity {
-  sortY: number;
-  type: 'prop' | 'item' | 'portal' | 'ganon' | 'enemy' | 'projectile' | 'player';
-  data: any;
+  debugResetNonce?: number;
+  activeDialogue?: GameEventData | null;
+  schemaDialog?: ActiveDialogSnapshot | null;
+  onAdvanceDialog?: () => void;
+  onSelectChoice?: (idx: number) => void;
+  onCloseDialogue?: () => void;
 }
 
 export const GameViewport: React.FC<Props> = ({
@@ -74,7 +54,13 @@ export const GameViewport: React.FC<Props> = ({
   onOpenInventory,
   onOpenSettings,
   onOpenWorldMap,
-  isDebugMode = false
+  isDebugMode = false,
+  debugResetNonce = 0,
+  activeDialogue = null,
+  schemaDialog = null,
+  onAdvanceDialog,
+  onSelectChoice,
+  onCloseDialogue
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const keysRef = useRef<{ [key: string]: boolean }>({});
@@ -97,15 +83,70 @@ export const GameViewport: React.FC<Props> = ({
     { id: 'sc_pot_se', x: 368, y: 352, type: 'pot', destroyed: false }
   ]);
 
-  // Dynamic Level Enemy States
+  // Dynamic Level Enemy States & Combat Animation State
   const enemiesRef = useRef<EnemyState[]>([]);
-  const slashAnimRef = useRef<{ x: number; y: number; dir: string; timer: number; maxTimer: number; variation: number } | null>(null);
+  const combatPopupsRef = useRef<FloatingCombatText[]>([]);
+  const slashAnimRef = useRef<SlashAnimState | null>(null);
   const swordVariationRef = useRef<number>(0);
-  const spinAnimRef = useRef<{ x: number; y: number; timer: number; maxTimer: number } | null>(null);
+  const spinAnimRef = useRef<SpinAnimState | null>(null);
   const swordCooldownRef = useRef<number>(0);
   const bowCooldownRef = useRef<number>(0);
   const isSheathedRef = useRef<boolean>(false);
+  const isShieldBlockingRef = useRef<boolean>(false);
+  const perfectBlockTimerRef = useRef<number>(0);
   const openingTriggeredRef = useRef(false);
+  const [activeCutsceneSkip, setActiveCutsceneSkip] = useState<{ title: string; skippable: boolean } | null>(null);
+  const [cutsceneSpeed, setCutsceneSpeed] = useState<1 | 2 | 4>(1);
+  const lastCutsceneSlugRef = useRef<string | null>(null);
+  const lastOverworldSectorRef = useRef<number>(-1);
+  const lastSyncedLevelSlugRef = useRef<string>('');
+  const sectorBannerRef = useRef<SectorBannerState | null>(null);
+
+  const pushCombatPopup = useCallback((x: number, y: number, text: string, color: string = '#ffffff', duration: number = 42) => {
+    combatPopupsRef.current.push({ x, y, text, color, timer: duration, maxTimer: duration });
+    if (combatPopupsRef.current.length > 24) {
+      combatPopupsRef.current.shift();
+    }
+  }, []);
+
+  const buildCutsceneBridge = useCallback((): CutsceneRuntimeBridge => ({
+    getLevelSlug: () => bejsonEngine.currentLevelSlug,
+    getPlayerPos: () => ({ x: bejsonEngine.playerX, y: bejsonEngine.playerY }),
+    setPlayerPos: (x, y) => {
+      bejsonEngine.playerX = x;
+      bejsonEngine.playerY = y;
+    },
+    getPlayerFacing: () => bejsonEngine.playerFacing,
+    setPlayerFacing: (dir) => {
+      bejsonEngine.playerFacing = dir;
+    },
+    getTileSizePx: () => 16,
+    isTileWalkable: (col, row) => bejsonEngine.isTileWalkable(col, row),
+    getEvalContext: () => bejsonEngine.getEvalContext(shadowEngine.rupees),
+    playSfx: (sfxName) => {
+      if (sfxName === 'dark_aura') soundEngine.playDarkAuraSFX();
+      else if (sfxName === 'ganon_call') soundEngine.playGanonCallSFX();
+      else if (sfxName === 'heartbeat') soundEngine.playHeartbeatSFX();
+      else if (sfxName === 'torch_ignite') soundEngine.playTorchIgniteSFX();
+      else if (sfxName === 'illusion_shatter') soundEngine.playIllusionShatterSFX();
+      else if (sfxName === 'hit') soundEngine.playHitSFX();
+      else if (sfxName === 'rupee') soundEngine.playRupeePickupSFX();
+      else if (sfxName === 'heart') soundEngine.playHeartPickupSFX();
+      else soundEngine.playChimeSFX();
+    },
+    triggerShake: (intensity, durationSec) => screenEffects.triggerShake(intensity, durationSec),
+    triggerFlash: (colorHex, alpha, durationSec) => screenEffects.triggerFlash(colorHex, alpha, durationSec),
+    unlockItem: (itemSlug) => {
+      shadowEngine.unlockYItem(itemSlug, true);
+      soundEngine.playChimeSFX();
+    },
+    warpLevel: (levelSlug, spawnX, spawnY) => {
+      bejsonEngine.currentLevelSlug = levelSlug;
+      bejsonEngine.playerX = spawnX;
+      bejsonEngine.playerY = spawnY;
+      bejsonEngine.cutsceneVM.notifyLevelChanged(levelSlug);
+    }
+  }), []);
 
   // Item pickup handler callback
   const handleItemPickup = useCallback((item: DroppedItem) => {
@@ -126,70 +167,188 @@ export const GameViewport: React.FC<Props> = ({
     }
   }, []);
 
-  // Initialize level actors
+  // Initialize level actors strictly from BEJSON actor_stats & actors tables
   const syncEnemiesForLevel = useCallback((levelSlug: string) => {
     const actorInstances = bejsonEngine.getActorsForLevel(levelSlug);
     const enemyList: EnemyState[] = actorInstances
       .filter(a => a.role === 'ENEMY_MOB')
-      .map(a => ({
-        id: a.uuid,
-        name: a.displayName,
-        type: a.archetypeSlug === 'guard' ? 'guard' : 'slime',
-        x: a.x,
-        y: a.y,
-        hp: a.hp,
-        maxHp: a.archetypeSlug === 'guard' ? 60 : 35,
-        attack: a.attack,
-        facing: 'DOWN',
-        hurtTime: 0,
-        knockback: { vx: 0, vy: 0 }
-      }));
+      .map(a => {
+        const stat = combatEngine.getActorStats(a.archetypeSlug);
+        const maxHp = stat?.maxHp ?? (a.hp || 35);
+        return {
+          id: a.uuid,
+          name: a.displayName,
+          type: a.archetypeSlug === 'guard' ? 'guard' : 'slime',
+          x: a.x,
+          y: a.y,
+          hp: a.hp || maxHp,
+          maxHp,
+          attack: a.attack || stat?.baseAttack || 10,
+          defense: stat?.baseDefense ?? a.defense ?? 2,
+          affinity: stat?.affinity ?? 'NEUTRAL',
+          facing: 'DOWN',
+          hurtTime: 0,
+          staggerTimer: 0,
+          knockback: { vx: 0, vy: 0 }
+        };
+      });
     enemiesRef.current = enemyList;
+  }, []);
+
+  const openChestProp = useCallback((prop: DestructibleProp): DestructibleProp => {
+    if (prop.opened) return prop;
+    soundEngine.playChimeSFX();
+    screenEffects.triggerFlash('#FFFFFF', 0.35, 0.22);
+
+    let unlockedLabel = prop.title || 'TREASURE';
+    let subtitle = 'EQUIPPED TO [Y] SLOT · PRESS [Y] TO USE';
+
+    const tunicChestMap: Record<string, string> = {
+      chest_tunic_t1: 'shadow_tunic',
+      chest_tunic_t2: 'cobalt_mail_tunic',
+      chest_tunic_t3: 'crimson_blood_mail',
+      chest_tunic_t4: 'void_sovereign_mail'
+    };
+
+    if (prop.itemId && (prop.itemId === 'shadow_boomerang' || prop.itemId === 'shadow_crossbow' || prop.itemId === 'dark_bow')) {
+      const item = shadowEngine.unlockYItem(prop.itemId, true);
+      if (item) unlockedLabel = item.name.toUpperCase();
+    } else if (prop.itemId && tunicChestMap[prop.itemId]) {
+      const tunicSlug = tunicChestMap[prop.itemId];
+      shadowEngine.unlockTunic(tunicSlug, true);
+      const spec = combatEngine.getTunicSpec(tunicSlug);
+      unlockedLabel = (spec?.displayName || tunicSlug).toUpperCase();
+      subtitle = `+${spec?.defenseBonus ?? 0} DEF · EQUIPPED IN PACK -> GEAR`;
+    } else if (prop.itemId === 'chest_debug_weapons') {
+      shadowEngine.unlockAllCombatGear();
+      unlockedLabel = 'FULL COMBAT ARSENAL';
+      subtitle = 'ALL 4 SWORDS, 4 TUNICS & 3 SHIELDS UNLOCKED IN GEAR';
+    }
+
+    if (prop.worldFlag) {
+      bejsonEngine.worldState.setFlag(prop.worldFlag, true);
+      bejsonEngine.worldState.reconcileQuests(bejsonEngine.getEvalContext(shadowEngine.rupees));
+    }
+
+    bejsonEngine.cutsceneVM.ppu.banner = {
+      title: `GOT ${unlockedLabel}!`,
+      subtitle,
+      timer: 85,
+      maxTimer: 85
+    };
+
+    return { ...prop, opened: true, openAnimTimer: 55 };
   }, []);
 
   const syncPropsForLevel = useCallback((levelSlug: string) => {
     if (levelSlug === 'debug_chamber') {
       const cx = 512;
       const cy = 512;
-      propsRef.current = [
-        // Item Testing Pedestals (North Section)
-        { id: 'ped_boomerang', x: cx - 120, y: cy - 180, type: 'pedestal', destroyed: false, itemId: 'shadow_boomerang', icon: '🪃', title: 'BOOMERANG' },
-        { id: 'ped_bow', x: cx - 40, y: cy - 180, type: 'pedestal', destroyed: false, itemId: 'dark_bow', icon: '🏹', title: 'DARK BOW' },
-
-        // Zone Props
-        { id: 'p1', x: cx - 160, y: cy - 80, type: 'pot', destroyed: false },
-        { id: 'p2', x: cx - 200, y: cy - 80, type: 'bush', destroyed: false },
-        { id: 'p3', x: cx + 160, y: cy - 80, type: 'pot', destroyed: false },
-        { id: 'p4', x: cx + 200, y: cy - 80, type: 'bush', destroyed: false }
+      const loadedProps: DestructibleProp[] = [
+        // NW Arsenal Pedestal (Dark Bow) & Breakable Combat Targets
+        { id: 'ped_bow', x: 320, y: 384, type: 'pedestal', destroyed: false, itemId: 'dark_bow', icon: '🏹', title: 'DARK BOW' },
+        { id: 'p1', x: cx - 180, y: cy - 60, type: 'pot', destroyed: false },
+        { id: 'p2', x: cx - 220, y: cy - 60, type: 'bush', destroyed: false },
+        { id: 'p3', x: cx - 140, y: cy - 60, type: 'pot', destroyed: false },
+        { id: 'p4', x: cx - 260, y: cy - 60, type: 'bush', destroyed: false }
       ];
-      const objDoc = (bejsonEngine as any).getDocument?.('objects');
-      if (objDoc && Array.isArray(objDoc.Fields) && Array.isArray(objDoc.Values)) {
-        const slugI = objDoc.Fields.findIndex((f: any) => f.name === 'obj_slug_code');
-        const nameI = objDoc.Fields.findIndex((f: any) => f.name === 'obj_display_name');
-        const xI = objDoc.Fields.findIndex((f: any) => f.name === 'obj_tile_coord_x_index');
-        const yI = objDoc.Fields.findIndex((f: any) => f.name === 'obj_tile_coord_y_index');
-        for (const row of objDoc.Values) {
-          const oSlug = String(row[slugI] || '');
-          if (oSlug === 'ped_crossbow' || oSlug.startsWith('chest_tunic_')) {
-            propsRef.current.push({
-              id: oSlug,
-              x: (Number(row[xI]) || 32) * 16,
-              y: (Number(row[yI]) || 24) * 16,
-              type: oSlug === 'ped_crossbow' ? 'pedestal' : 'chest',
-              destroyed: false,
-              itemId: oSlug === 'ped_crossbow' ? 'shadow_crossbow' : oSlug,
-              title: String(row[nameI] || oSlug),
-            } as any);
-          }
+      let hasBoomerangChest = false;
+      let hasCrossbowChest = false;
+
+      const debugWorldObjects = bejsonEngine.getLevelWorldObjects(levelSlug);
+      for (const obj of debugWorldObjects) {
+        const oSlug = obj.slug;
+        if (oSlug === 'chest_boomerang') {
+          hasBoomerangChest = true;
+          loadedProps.push({
+            id: oSlug,
+            x: (obj.tileX || 24) * 16,
+            y: (obj.tileY || 24) * 16,
+            type: 'chest',
+            destroyed: false,
+            opened: shadowEngine.isYItemUnlocked('shadow_boomerang'),
+            itemId: 'shadow_boomerang',
+            worldFlag: 'dbg_chest_boomerang_opened',
+            icon: '🪃',
+            title: 'BOOMERANG'
+          });
+        } else if (oSlug === 'chest_crossbow') {
+          hasCrossbowChest = true;
+          loadedProps.push({
+            id: oSlug,
+            x: (obj.tileX || 28) * 16,
+            y: (obj.tileY || 24) * 16,
+            type: 'chest',
+            destroyed: false,
+            opened: shadowEngine.isYItemUnlocked('shadow_crossbow'),
+            itemId: 'shadow_crossbow',
+            worldFlag: 'dbg_chest_crossbow_opened',
+            icon: '🎯',
+            title: 'CROSSBOW'
+          });
+        } else if (oSlug === 'chest_debug_weapons') {
+          loadedProps.push({
+            id: oSlug,
+            x: (obj.tileX || 6) * 16,
+            y: (obj.tileY || 6) * 16,
+            type: 'chest',
+            destroyed: false,
+            opened: shadowEngine.isSwordUnlocked('ganon_doom_blade'),
+            itemId: 'chest_debug_weapons',
+            icon: '⚔️',
+            title: 'ARSENAL CHEST'
+          });
+        } else if (oSlug.startsWith('chest_tunic_')) {
+          loadedProps.push({
+            id: oSlug,
+            x: (obj.tileX || 26) * 16,
+            y: (obj.tileY || 26) * 16,
+            type: 'chest',
+            destroyed: false,
+            opened: false,
+            itemId: oSlug,
+            icon: '🛡️',
+            title: (obj.displayName || oSlug).replace(' Chest', '')
+          });
         }
       }
+
+      if (!hasBoomerangChest) {
+        loadedProps.push({
+          id: 'chest_boomerang',
+          x: 384,
+          y: 384,
+          type: 'chest',
+          destroyed: false,
+          opened: shadowEngine.isYItemUnlocked('shadow_boomerang'),
+          itemId: 'shadow_boomerang',
+          worldFlag: 'dbg_chest_boomerang_opened',
+          icon: '🪃',
+          title: 'BOOMERANG'
+        });
+      }
+      if (!hasCrossbowChest) {
+        loadedProps.push({
+          id: 'chest_crossbow',
+          x: 448,
+          y: 384,
+          type: 'chest',
+          destroyed: false,
+          opened: shadowEngine.isYItemUnlocked('shadow_crossbow'),
+          itemId: 'shadow_crossbow',
+          worldFlag: 'dbg_chest_crossbow_opened',
+          icon: '🎯',
+          title: 'CROSSBOW'
+        });
+      }
+      propsRef.current = loadedProps;
     } else if (levelSlug === 'shadow_cave') {
-      // Shadow Cave (Home Base) 4-Quadrant Supply Pots
+      // Shadow Cave Alcove Supply Urns (tucked neatly into West/East Ritual Alcoves)
       propsRef.current = [
-        { id: 'sc_pot_nw', x: 144, y: 160, type: 'pot', destroyed: false },
-        { id: 'sc_pot_ne', x: 368, y: 160, type: 'pot', destroyed: false },
-        { id: 'sc_pot_sw', x: 144, y: 352, type: 'pot', destroyed: false },
-        { id: 'sc_pot_se', x: 368, y: 352, type: 'pot', destroyed: false }
+        { id: 'sc_pot_nw', x: 88, y: 220, type: 'pot', destroyed: false },
+        { id: 'sc_pot_ne', x: 424, y: 220, type: 'pot', destroyed: false },
+        { id: 'sc_pot_sw', x: 88, y: 292, type: 'pot', destroyed: false },
+        { id: 'sc_pot_se', x: 424, y: 292, type: 'pot', destroyed: false }
       ];
     } else {
       // Empty 8x8 Overworld Grid has 0 pre-populated location props
@@ -200,115 +359,200 @@ export const GameViewport: React.FC<Props> = ({
   useEffect(() => {
     syncEnemiesForLevel(bejsonEngine.currentLevelSlug);
     syncPropsForLevel(bejsonEngine.currentLevelSlug);
-  }, [syncEnemiesForLevel, syncPropsForLevel]);
+  }, [syncEnemiesForLevel, syncPropsForLevel, isDebugMode, debugResetNonce]);
 
-  // Execute Sword Slash (SNES Fast Swing Arc with Vector Knockback & Sheathing Mechanic)
-  const executeSwordSlash = useCallback(() => {
-    // If currently sheathed, tap once to un-sheathe equipment! Tap again to swing!
-    if (isSheathedRef.current) {
-      isSheathedRef.current = false;
-      soundEngine.playChimeSFX();
-      bHeldTimeRef.current = 0;
-      return;
-    }
-
-    if (swordCooldownRef.current > 0 || (slashAnimRef.current && slashAnimRef.current.timer > 0)) {
-      return;
-    }
-
-    soundEngine.playSlashSFX();
-    const px = bejsonEngine.playerX;
-    const py = bejsonEngine.playerY;
-    const dir = bejsonEngine.playerFacing;
-
-    // Fast 14-Frame Swing Arc with 3 Arc Variations & Extended Reach (+3px)
-    const varIdx = swordVariationRef.current % 3;
-    swordVariationRef.current = (swordVariationRef.current + 1) % 3;
-
-    slashAnimRef.current = { x: px, y: py, dir, timer: 18, maxTimer: 18, variation: varIdx };
-    swordCooldownRef.current = 20;
-
-    let hitX = px;
-    let hitY = py;
-    const reach = 48; // Unified combat reach parity (48px across React/JS/Standalone)
-    if (dir === 'UP') hitY -= reach;
-    if (dir === 'DOWN') hitY += reach;
-    if (dir === 'LEFT') hitX -= reach;
-    if (dir === 'RIGHT') hitX += reach;
-
-    // Cut bushes / break pots / activate pedestals with AABB check
-    propsRef.current = propsRef.current.map(prop => {
-      if (!prop.destroyed && physicsEngine.checkAABBRaw(hitX - 16, hitY - 16, 32, 32, prop.x - 10, prop.y - 10, 20, 20)) {
-        if ((prop.type as string) === 'chest') {
-          if (!(prop as any).opened) {
-            soundEngine.playChimeSFX();
-            screenEffects.triggerFlash('#FFFFFF', 0.3, 0.2);
-            return { ...prop, opened: true } as any;
-          }
-          return prop;
-        }
-        if (prop.type === 'pedestal') {
-          if (prop.itemId) {
-            shadowEngine.setSelectedYItem(prop.itemId);
-            soundEngine.playChimeSFX();
-            screenEffects.triggerFlash('#FFFFFF', 0.3, 0.2);
-          }
-          return prop;
-        }
-        if (prop.type === 'pot') {
-          soundEngine.playPotBreakSFX();
-        } else {
-          soundEngine.playBushCutSFX();
-        }
-        projectilePhysics.spawnDrop(prop.x, prop.y);
-        return { ...prop, destroyed: true };
+  // Execute Sword Slash (BEJSON-Driven Swing Cadence, Reach, Attack Bonus, Affinity & Charge Multipliers)
+  const executeSwordSlash = useCallback(
+    (chargeMode: ChargeAttackMode = 'NORMAL') => {
+      if (bejsonEngine.cutsceneVM.isInputLocked() || bejsonEngine.dialogEngine.isOpen()) return;
+      if (isSheathedRef.current) {
+        isSheathedRef.current = false;
+        soundEngine.playChimeSFX();
+        bHeldTimeRef.current = 0;
+        return;
       }
-      return prop;
-    });
 
-    // Damage & Vector Knockback Enemies
-    enemiesRef.current = enemiesRef.current.map(enemy => {
-      if (enemy.hp <= 0) return enemy;
-      const isHit = physicsEngine.checkAABBRaw(hitX - 18, hitY - 18, 36, 36, enemy.x - 12, enemy.y - 12, 24, 24);
-      if (isHit) {
-        screenEffects.triggerShake(6, 0.25);
-        const newHp = Math.max(0, enemy.hp - 25);
-        if (newHp === 0) {
-          soundEngine.playEnemyDeathSFX();
-          projectilePhysics.spawnDrop(enemy.x, enemy.y);
-        } else {
-          soundEngine.playHitSFX();
-        }
-
-        // Vector Knockback calculation
-        const kb = physicsEngine.calculateKnockbackVector(px, py, enemy.x, enemy.y, 8.5);
-        return {
-          ...enemy,
-          hp: newHp,
-          hurtTime: 14,
-          knockback: kb
-        };
+      if (chargeMode === 'NORMAL' && (swordCooldownRef.current > 0 || (slashAnimRef.current && slashAnimRef.current.timer > 0))) {
+        return;
       }
-      return enemy;
-    });
-  }, []);
 
-  // Whirling Blade (Full 360° Spin Attack with Heavy Vector Knockback)
+      const swordSpec = combatEngine.getSwordSpec(shadowEngine.equippedSwordSlug);
+      const playerStat = combatEngine.getActorStats('player');
+      const cooldownFrames = combatEngine.getSwingCooldownFrames(shadowEngine.equippedSwordSlug);
+      const swingFrames = Math.max(12, Math.min(24, Math.round(cooldownFrames * 0.8)));
+      const reach = swordSpec?.reachPx ?? 22;
+      const bladeColor = swordSpec?.colorHex ?? '#DE2626';
+
+      soundEngine.playSlashSFX();
+      if (chargeMode === 'HELD_2S') {
+        screenEffects.triggerFlash('#FFFFFF', 0.25, 0.14);
+      }
+      const px = bejsonEngine.playerX;
+      const py = bejsonEngine.playerY;
+      const dir = bejsonEngine.playerFacing;
+
+      const varIdx = swordVariationRef.current % 3;
+      swordVariationRef.current = (swordVariationRef.current + 1) % 3;
+
+      slashAnimRef.current = {
+        x: px,
+        y: py,
+        dir,
+        timer: swingFrames,
+        maxTimer: swingFrames,
+        variation: varIdx,
+        reachPx: reach,
+        colorHex: bladeColor,
+        chargeMode
+      };
+      swordCooldownRef.current = chargeMode === 'HELD_2S' ? cooldownFrames + 6 : cooldownFrames;
+
+      let hitX = px;
+      let hitY = py;
+      const strikeDist = reach + 8;
+      if (dir === 'UP') hitY -= strikeDist;
+      if (dir === 'DOWN') hitY += strikeDist;
+      if (dir === 'LEFT') hitX -= strikeDist;
+      if (dir === 'RIGHT') hitX += strikeDist;
+
+      const boxHalf = Math.round(14 + reach * 0.25);
+
+      // Cut bushes / break pots / open chests / activate pedestals with AABB check
+      propsRef.current = propsRef.current.map(prop => {
+        if (!prop.destroyed && physicsEngine.checkAABBRaw(hitX - boxHalf, hitY - boxHalf, boxHalf * 2, boxHalf * 2, prop.x - 10, prop.y - 10, 20, 20)) {
+          if (prop.type === 'chest') {
+            return openChestProp(prop);
+          }
+          if (prop.type === 'pedestal') {
+            if (prop.itemId) {
+              shadowEngine.unlockYItem(prop.itemId, true);
+              soundEngine.playChimeSFX();
+              screenEffects.triggerFlash('#FFFFFF', 0.3, 0.2);
+            }
+            return prop;
+          }
+          if (prop.type === 'pot') {
+            soundEngine.playPotBreakSFX();
+          } else {
+            soundEngine.playBushCutSFX();
+          }
+          projectilePhysics.spawnDrop(prop.x, prop.y);
+          return { ...prop, destroyed: true };
+        }
+        return prop;
+      });
+
+      // Evaluate BEJSON Combat Damage Formula & Vector Knockback against Enemies
+      const attackerBase = playerStat?.baseAttack ?? 20;
+      const swordBonus = swordSpec?.attackBonus ?? 15;
+      const attackerAffinity: CombatAffinity = swordSpec?.affinity ?? playerStat?.affinity ?? 'DARK';
+
+      enemiesRef.current = enemiesRef.current.map(enemy => {
+        if (enemy.hp <= 0) return enemy;
+        const isHit = physicsEngine.checkAABBRaw(
+          hitX - boxHalf - 2,
+          hitY - boxHalf - 2,
+          (boxHalf + 2) * 2,
+          (boxHalf + 2) * 2,
+          enemy.x - 12,
+          enemy.y - 12,
+          24,
+          24
+        );
+        if (isHit) {
+          const hit = combatEngine.calculateCombatHit({
+            attackerBaseAttack: attackerBase,
+            swordBonus,
+            attackerAffinity,
+            defenderAffinity: enemy.affinity,
+            chargeMode,
+            targetBaseDefense: enemy.defense,
+            tunicDefense: 0,
+            shieldBlocking: false
+          });
+
+          screenEffects.triggerShake(chargeMode === 'HELD_2S' ? 8 : 6, 0.22);
+          const newHp = Math.max(0, enemy.hp - hit.finalDamage);
+          const tag =
+            chargeMode === 'HELD_2S'
+              ? `-${hit.finalDamage} CHG!`
+              : hit.affinityMult > 1
+              ? `-${hit.finalDamage} ★`
+              : `-${hit.finalDamage}`;
+          pushCombatPopup(enemy.x, enemy.y - 16, tag, hit.affinityMult > 1 ? '#fde047' : '#ffffff');
+
+          if (newHp === 0) {
+            soundEngine.playEnemyDeathSFX();
+            projectilePhysics.spawnDrop(enemy.x, enemy.y);
+          } else {
+            soundEngine.playHitSFX();
+          }
+
+          const kbForce = chargeMode === 'HELD_2S' ? 11.5 : 8.5;
+          const kb = physicsEngine.calculateKnockbackVector(px, py, enemy.x, enemy.y, kbForce);
+          return {
+            ...enemy,
+            hp: newHp,
+            hurtTime: 14,
+            knockback: kb
+          };
+        }
+        return enemy;
+      });
+    },
+    [openChestProp, pushCombatPopup]
+  );
+
+  // Whirling Blade (Full 360° Spin Attack — BEJSON ChargeMult 1.80x + High-Risk Recovery)
   const executeWhirlingBlade = useCallback(() => {
+    if (bejsonEngine.cutsceneVM.isInputLocked() || bejsonEngine.dialogEngine.isOpen()) return;
+    const swordSpec = combatEngine.getSwordSpec(shadowEngine.equippedSwordSlug);
+    const playerStat = combatEngine.getActorStats('player');
+    const reach = swordSpec?.reachPx ?? 22;
+    const bladeColor = swordSpec?.colorHex ?? '#DE2626';
+    const spinRadius = reach + 18;
+
     soundEngine.playSpinAttackSFX();
     screenEffects.triggerShake(12, 0.4);
     screenEffects.triggerFlash('#DE2626', 0.35, 0.2);
     const px = bejsonEngine.playerX;
     const py = bejsonEngine.playerY;
 
-    spinAnimRef.current = { x: px, y: py, timer: 20, maxTimer: 20 };
+    spinAnimRef.current = { x: px, y: py, timer: 22, maxTimer: 22, reachPx: reach, colorHex: bladeColor };
+    // High-risk / high-reward spin recovery window scaled from weapon cadence
+    swordCooldownRef.current = combatEngine.getSwingCooldownFrames(shadowEngine.equippedSwordSlug) + 16;
 
-    // Damage surrounding enemies with 360° Vector Knockback
+    const attackerBase = playerStat?.baseAttack ?? 20;
+    const swordBonus = swordSpec?.attackBonus ?? 15;
+    const attackerAffinity: CombatAffinity = swordSpec?.affinity ?? playerStat?.affinity ?? 'DARK';
+
+    // Damage surrounding enemies with 360° Vector Knockback using BEJSON 1.80x Spin Multiplier
     enemiesRef.current = enemiesRef.current.map(enemy => {
       if (enemy.hp <= 0) return enemy;
-      const isHit = physicsEngine.checkAABBRaw(px - 32, py - 32, 64, 64, enemy.x - 12, enemy.y - 12, 24, 24);
+      const isHit = physicsEngine.checkAABBRaw(
+        px - spinRadius,
+        py - spinRadius,
+        spinRadius * 2,
+        spinRadius * 2,
+        enemy.x - 12,
+        enemy.y - 12,
+        24,
+        24
+      );
       if (isHit) {
-        const newHp = Math.max(0, enemy.hp - 40);
+        const hit = combatEngine.calculateCombatHit({
+          attackerBaseAttack: attackerBase,
+          swordBonus,
+          attackerAffinity,
+          defenderAffinity: enemy.affinity,
+          chargeMode: 'SPIN',
+          targetBaseDefense: enemy.defense,
+          tunicDefense: 0,
+          shieldBlocking: false
+        });
+        const newHp = Math.max(0, enemy.hp - hit.finalDamage);
+        pushCombatPopup(enemy.x, enemy.y - 18, `-${hit.finalDamage} SPIN!`, '#DE2626', 50);
+
         if (newHp === 0) {
           soundEngine.playEnemyDeathSFX();
           projectilePhysics.spawnDrop(enemy.x, enemy.y);
@@ -329,7 +573,7 @@ export const GameViewport: React.FC<Props> = ({
 
     // Cut all surrounding bushes & pots
     propsRef.current = propsRef.current.map(prop => {
-      if (!prop.destroyed && physicsEngine.checkAABBRaw(px - 32, py - 32, 64, 64, prop.x - 10, prop.y - 10, 20, 20)) {
+      if (!prop.destroyed && physicsEngine.checkAABBRaw(px - spinRadius, py - spinRadius, spinRadius * 2, spinRadius * 2, prop.x - 10, prop.y - 10, 20, 20)) {
         if (prop.type === 'pot') {
           soundEngine.playPotBreakSFX();
         } else {
@@ -340,13 +584,14 @@ export const GameViewport: React.FC<Props> = ({
       }
       return prop;
     });
-  }, []);
+  }, [pushCombatPopup]);
 
   // Activate Currently Selected Y-Button Item
   const executeYItem = useCallback(() => {
+    if (bejsonEngine.cutsceneVM.isInputLocked() || bejsonEngine.dialogEngine.isOpen()) return;
     isSheathedRef.current = false;
     const activeItem = shadowEngine.getActiveYItem();
-    if (!activeItem) return;
+    if (!activeItem || !activeItem.unlocked) return;
 
     const px = bejsonEngine.playerX;
     const py = bejsonEngine.playerY;
@@ -402,19 +647,59 @@ export const GameViewport: React.FC<Props> = ({
     }
   }, []);
 
-  // Context Action A-Button (DO Window)
+  // Context Action A-Button (DO Window + BEJSON 105a Conditional ON_INTERACT Triggers)
   const executeInteract = useCallback(() => {
+    // 1. If a BEJSON dialog graph is open, A/E advances it seamlessly on mobile & desktop
+    if (bejsonEngine.dialogEngine.isOpen()) {
+      bejsonEngine.dialogEngine.advance(
+        bejsonEngine.worldState,
+        bejsonEngine.getEvalContext(shadowEngine.rupees)
+      );
+      soundEngine.playChimeSFX();
+      return;
+    }
+
+    // 2. Ignore world interaction while a locking cutscene controls actors
+    if (bejsonEngine.cutsceneVM.isInputLocked()) return;
+
+    // 3. Evaluate BEJSON 105a Conditional ON_INTERACT Triggers (e.g., Castle Door, Cave Altar)
+    const bridge = buildCutsceneBridge();
+    if (
+      bejsonEngine.cutsceneVM.evaluateInteractTriggers(
+        bejsonEngine.worldState,
+        bejsonEngine.dialogEngine,
+        bridge
+      )
+    ) {
+      soundEngine.playChimeSFX();
+      return;
+    }
+
     const px = bejsonEngine.playerX;
     const py = bejsonEngine.playerY;
 
     let interactedProp = false;
     propsRef.current = propsRef.current.map(prop => {
-      if (!prop.destroyed && physicsEngine.checkAABBRaw(px - 18, py - 18, 36, 36, prop.x - 12, prop.y - 12, 24, 24)) {
+      if (!prop.destroyed && physicsEngine.checkAABBRaw(px - 22, py - 22, 44, 44, prop.x - 12, prop.y - 12, 24, 24)) {
+        if (prop.type === 'chest') {
+          interactedProp = true;
+          if (!prop.opened) {
+            return openChestProp(prop);
+          }
+          soundEngine.playTextBeepSFX();
+          return prop;
+        }
         if (prop.type === 'pedestal') {
           if (prop.itemId) {
-            shadowEngine.setSelectedYItem(prop.itemId);
+            shadowEngine.unlockYItem(prop.itemId, true);
             soundEngine.playChimeSFX();
             screenEffects.triggerFlash('#FFFFFF', 0.3, 0.2);
+            bejsonEngine.cutsceneVM.ppu.banner = {
+              title: `EQUIPPED ${prop.title || 'ITEM'}`,
+              subtitle: 'PRESS [Y] TO USE',
+              timer: 65,
+              maxTimer: 65
+            };
             interactedProp = true;
           }
           return prop;
@@ -447,22 +732,35 @@ export const GameViewport: React.FC<Props> = ({
         onTriggerDialogue(evt);
       }
     }
-  }, [onTriggerDialogue]);
+  }, [onTriggerDialogue, buildCutsceneBridge, openChestProp]);
 
   const handleJoystickMove = useCallback((x: number, y: number) => {
     joystickVectorRef.current = { x, y };
   }, []);
 
-  // Keyboard Listeners
+  // Keyboard Listeners (including Shield Guard / Perfect Block on Shift/L and Sheath on F)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
+      const wasDown = Boolean(keysRef.current[key]);
       keysRef.current[key] = true;
 
-      if (key === 'j' || key === 'z' || key === 'b') {
-        executeSwordSlash();
+      if ((key === 'shift' || key === 'l') && !wasDown) {
+        if (!isSheathedRef.current) {
+          isShieldBlockingRef.current = true;
+          perfectBlockTimerRef.current = combatEngine.getPerfectBlockWindowFrames();
+        }
+      }
+      if (key === 'f' && !wasDown) {
+        isSheathedRef.current = !isSheathedRef.current;
+        if (isSheathedRef.current) isShieldBlockingRef.current = false;
+        soundEngine.playChimeSFX();
+      }
+      if ((key === 'j' || key === 'z' || key === 'b') && !wasDown) {
+        executeSwordSlash('NORMAL');
       }
       if (key === 'k' || key === 'x') {
+        if (bejsonEngine.cutsceneVM.isInputLocked() || bejsonEngine.dialogEngine.isOpen()) return;
         soundEngine.playChimeSFX();
         onOpenWorldMap();
       }
@@ -477,6 +775,12 @@ export const GameViewport: React.FC<Props> = ({
     const handleKeyUp = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       keysRef.current[key] = false;
+      if (key === 'shift' || key === 'l') {
+        if (!keysRef.current['shift'] && !keysRef.current['l']) {
+          isShieldBlockingRef.current = false;
+          perfectBlockTimerRef.current = 0;
+        }
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
@@ -546,6 +850,13 @@ export const GameViewport: React.FC<Props> = ({
 
       const isMoving = Math.hypot(dx, dy) > 0.1;
 
+      // Keep enemies & destructible props strictly synced across any map/menu/portal warp
+      if (lastSyncedLevelSlugRef.current !== bejsonEngine.currentLevelSlug) {
+        lastSyncedLevelSlugRef.current = bejsonEngine.currentLevelSlug;
+        syncEnemiesForLevel(bejsonEngine.currentLevelSlug);
+        syncPropsForLevel(bejsonEngine.currentLevelSlug);
+      }
+
       // Active Biome Audio Profile Calculation & Environmental Synth Dispatch
       let activeBiomeSlug = 'dark_grass';
       if (currentLvl?.slug === 'debug_chamber') {
@@ -555,9 +866,9 @@ export const GameViewport: React.FC<Props> = ({
         else if (pTileX >= 32 && pTileY < 32) activeBiomeSlug = 'sanctuary_obsidian';
         else if (pTileX < 32 && pTileY >= 32) activeBiomeSlug = 'subterranean_cave';
         else activeBiomeSlug = 'desert_sand';
-      } else if (currentLvl?.slug === 'ganon_sanctuary') {
+      } else if (currentLvl?.slug === 'ganon_sanctuary' || currentLvl?.slug === 'ganons_tower') {
         activeBiomeSlug = 'sanctuary_obsidian';
-      } else if (currentLvl?.slug === 'forgotten_cavern') {
+      } else if (currentLvl?.slug === 'forgotten_cavern' || currentLvl?.slug === 'shadow_cave') {
         activeBiomeSlug = 'subterranean_cave';
       }
 
@@ -571,24 +882,31 @@ export const GameViewport: React.FC<Props> = ({
         soundEngine.updateAmbientBiomeDrone(activeAudioProf);
       }
 
-      // Sword B Button Charging & Sheathing Logic
+      // Sword B Button Charging (Monotonic: Held 2s [120f] = 1.40x Heavy Charge Slash; Full Charge [160f] = 1.80x Spin Attack)
+      const hold2sFrames = combatEngine.getRules().charge2sHoldFrames || 120;
+      const fullSpinFrames = hold2sFrames + 40;
       if (keysRef.current['b'] || keysRef.current['j'] || keysRef.current['z']) {
         bHeldTimeRef.current++;
-        // Stand still 2 seconds (120 frames) while holding B button to sheath equipment on back!
-        if (!isMoving && bHeldTimeRef.current >= 120) {
-          if (!isSheathedRef.current) {
-            isSheathedRef.current = true;
+        if (bHeldTimeRef.current > 25 && !isSheathedRef.current) {
+          isChargingRef.current = true;
+          if (bHeldTimeRef.current === hold2sFrames || bHeldTimeRef.current === fullSpinFrames) {
             soundEngine.playChimeSFX();
           }
-        } else if (bHeldTimeRef.current > 25 && !isSheathedRef.current) {
-          isChargingRef.current = true;
         }
       } else {
         if (isChargingRef.current && !isSheathedRef.current) {
-          executeWhirlingBlade();
+          if (bHeldTimeRef.current >= fullSpinFrames) {
+            executeWhirlingBlade();
+          } else if (bHeldTimeRef.current >= hold2sFrames) {
+            executeSwordSlash('HELD_2S');
+          }
         }
         bHeldTimeRef.current = 0;
         isChargingRef.current = false;
+      }
+
+      if (perfectBlockTimerRef.current > 0) {
+        perfectBlockTimerRef.current--;
       }
 
       // Apply Player Knockback Physics & Friction Decay
@@ -604,31 +922,138 @@ export const GameViewport: React.FC<Props> = ({
         playerHurtRef.current--;
       }
 
-      // CRITICAL-02: Freeze player movement when Game Over
-      if (bejsonEngine.isGameOver) {
+      // Step BEJSON 105a Cooperative Cutscene VM & 3-Phase Conditional Triggers
+      const cutsceneBridge = buildCutsceneBridge();
+      bejsonEngine.cutsceneVM.tick(bejsonEngine.worldState, bejsonEngine.dialogEngine, cutsceneBridge);
+
+      const activeCsInfo = bejsonEngine.cutsceneVM.getActiveCutsceneInfo();
+      const activeCsSlug = activeCsInfo ? activeCsInfo.slug : null;
+      if (activeCsSlug !== lastCutsceneSlugRef.current) {
+        lastCutsceneSlugRef.current = activeCsSlug;
+        setActiveCutsceneSkip(activeCsInfo ? { title: activeCsInfo.title, skippable: activeCsInfo.skippable } : null);
+        setCutsceneSpeed(bejsonEngine.cutsceneVM.getPlaybackSpeed());
+      }
+
+      // Freeze player movement when Game Over, Locking Cutscene, or Branching Dialog is active
+      if (bejsonEngine.isGameOver || bejsonEngine.cutsceneVM.isInputLocked() || bejsonEngine.dialogEngine.isOpen()) {
         dx = 0;
         dy = 0;
       }
 
-      // AABB Bounding Box Collision Check for Player against Map Boundaries & Props
-      let nextPx = bejsonEngine.playerX + dx;
-      let nextPy = bejsonEngine.playerY + dy;
-
-      // Map Edge Boundaries
-      nextPx = Math.max(24, Math.min(mapWorldWidth - 24, nextPx));
-      nextPy = Math.max(24, Math.min(mapWorldHeight - 24, nextPy));
-
-      // Prop Collisions (Solid pots & bushes block movement)
-      propsRef.current.forEach(pr => {
-        if (!pr.destroyed) {
-          if (physicsEngine.checkAABBRaw(nextPx - 8, bejsonEngine.playerY - 8, 16, 16, pr.x - 9, pr.y - 9, 18, 18)) {
-            nextPx = bejsonEngine.playerX;
-          }
-          if (physicsEngine.checkAABBRaw(bejsonEngine.playerX - 8, nextPy - 8, 16, 16, pr.x - 9, pr.y - 9, 18, 18)) {
-            nextPy = bejsonEngine.playerY;
+      // BEJSON-Driven Solid Tile Collision Check (Shadow Cave Lair + Ganon's Tower + All Crafted Overworld Sectors + Debug Chamber NE A* Pillars)
+      const shadowCaveWorldObjs = bejsonEngine.currentLevelSlug === 'shadow_cave'
+        ? bejsonEngine.getLevelWorldObjects('shadow_cave')
+        : [];
+      const ganonsTowerWorldObjs = bejsonEngine.currentLevelSlug === 'ganons_tower'
+        ? bejsonEngine.getLevelWorldObjects('ganons_tower')
+        : [];
+      const isOverworld = bejsonEngine.isOverworldLevel(bejsonEngine.currentLevelSlug);
+      const overworldWorldObjs = isOverworld
+        ? bejsonEngine.getLevelWorldObjects(bejsonEngine.currentLevelSlug)
+        : [];
+      const isOverworldSolidAt = (testX: number, testY: number, halfW = 6, topOff = 2, botOff = 7): boolean => {
+        const lvlSlug = bejsonEngine.currentLevelSlug;
+        const lvlIsOverworld = bejsonEngine.isOverworldLevel(lvlSlug);
+        if (!lvlIsOverworld && lvlSlug !== 'debug_chamber' && lvlSlug !== 'shadow_cave' && lvlSlug !== 'ganons_tower') return false;
+        const minC = Math.floor((testX - halfW) / tileUnitPx);
+        const maxC = Math.floor((testX + halfW) / tileUnitPx);
+        const minR = Math.floor((testY - topOff) / tileUnitPx);
+        const maxR = Math.floor((testY + botOff) / tileUnitPx);
+        for (let rr = minR; rr <= maxR; rr++) {
+          for (let cc = minC; cc <= maxC; cc++) {
+            if (lvlIsOverworld) {
+              const tile = bejsonEngine.getOverworldTile(cc, rr, lvlSlug);
+              if (tile && tile.solid) return true;
+            } else if (lvlSlug === 'shadow_cave') {
+              const sc = bejsonEngine.getShadowCaveTile(cc, rr);
+              if (sc && sc.solid) return true;
+            } else if (lvlSlug === 'ganons_tower') {
+              const gt = bejsonEngine.getGanonsTowerTile(cc, rr);
+              if (gt && gt.solid) return true;
+            } else if (lvlSlug === 'debug_chamber') {
+              if (bejsonEngine.isDebugChamberPillarTile(cc, rr)) return true;
+            }
           }
         }
-      });
+        // Solid BEJSON WorldObject footprints in Shadow Cave, Ganon's Tower & Overworld Landmarks
+        const activeObjs =
+          lvlSlug === 'shadow_cave'
+            ? shadowCaveWorldObjs
+            : lvlSlug === 'ganons_tower'
+            ? ganonsTowerWorldObjs
+            : lvlIsOverworld
+            ? overworldWorldObjs
+            : [];
+        if (activeObjs.length > 0) {
+          for (const obj of activeObjs) {
+            if (!obj.solid) continue;
+            const ox = obj.slug === 'svg_ganon_throne' ? 256 : obj.tileX * tileUnitPx + 8;
+            const oy = obj.tileY * tileUnitPx + 8;
+            const radX =
+              obj.slug === 'svg_ganon_throne'
+                ? 36
+                : obj.slug === 'svg_obsidian_throne_altar'
+                ? 26
+                : obj.slug === 'svg_rift_pedestal'
+                ? 12
+                : obj.slug === 'svg_ow_harbor_beacon'
+                ? 11
+                : 8;
+            const radY =
+              obj.slug === 'svg_ganon_throne'
+                ? 18
+                : obj.slug === 'svg_obsidian_throne_altar'
+                ? 14
+                : obj.slug === 'svg_rift_pedestal'
+                ? 10
+                : 8;
+            if (
+              testX + halfW > ox - radX &&
+              testX - halfW < ox + radX &&
+              testY + botOff > oy - radY &&
+              testY - topOff < oy + radY
+            ) {
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+
+      // AABB Bounding Box Collision Check for Player against Map Boundaries, Solid BEJSON Tiles & Props
+      const moveSteps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 4));
+      const stepDx = dx / moveSteps;
+      const stepDy = dy / moveSteps;
+      let nextPx = bejsonEngine.playerX;
+      let nextPy = bejsonEngine.playerY;
+
+      for (let s = 0; s < moveSteps; s++) {
+        // Axis-separated X resolution
+        const candX = Math.max(24, Math.min(mapWorldWidth - 24, nextPx + stepDx));
+        let blockedX = isOverworldSolidAt(candX, nextPy);
+        if (!blockedX) {
+          for (const pr of propsRef.current) {
+            if (!pr.destroyed && physicsEngine.checkAABBRaw(candX - 8, nextPy - 8, 16, 16, pr.x - 9, pr.y - 9, 18, 18)) {
+              blockedX = true;
+              break;
+            }
+          }
+        }
+        if (!blockedX) nextPx = candX;
+
+        // Axis-separated Y resolution
+        const candY = Math.max(24, Math.min(mapWorldHeight - 24, nextPy + stepDy));
+        let blockedY = isOverworldSolidAt(nextPx, candY);
+        if (!blockedY) {
+          for (const pr of propsRef.current) {
+            if (!pr.destroyed && physicsEngine.checkAABBRaw(nextPx - 8, candY - 8, 16, 16, pr.x - 9, pr.y - 9, 18, 18)) {
+              blockedY = true;
+              break;
+            }
+          }
+        }
+        if (!blockedY) nextPy = candY;
+      }
 
       bejsonEngine.playerX = nextPx;
       bejsonEngine.playerY = nextPy;
@@ -643,10 +1068,10 @@ export const GameViewport: React.FC<Props> = ({
       const viewportWorldW = canvas.width / zoomScale;
       const viewportWorldH = canvas.height / zoomScale;
 
-      if (bejsonEngine.currentLevelSlug === 'overworld_grid') {
+      if (isOverworld) {
         spatialWorldEngine.activeDomain = 'OVERWORLD';
         spatialWorldEngine.updateOverworldCameraClamps(px, py);
-      } else if (bejsonEngine.currentLevelSlug === 'shadow_cave') {
+      } else if (bejsonEngine.currentLevelSlug === 'shadow_cave' || bejsonEngine.currentLevelSlug === 'ganons_tower') {
         spatialWorldEngine.activeDomain = 'UNDERWORLD';
         spatialWorldEngine.updateUnderworldCameraClamps(px, py);
       } else {
@@ -664,8 +1089,11 @@ export const GameViewport: React.FC<Props> = ({
       const clampMaxX = Math.max(clampMinX, spatialWorldEngine.cameraClamps.maxX - viewportWorldW);
       const clampMaxY = Math.max(clampMinY, spatialWorldEngine.cameraClamps.maxY - viewportWorldH);
 
-      let camX = px - viewportWorldW / 2 + screenEffects.shake.offsetX;
-      let camY = py - viewportWorldH / 2 + screenEffects.shake.offsetY;
+      const focusX = bejsonEngine.cutsceneVM.camera.active ? bejsonEngine.cutsceneVM.camera.x : px;
+      const focusY = bejsonEngine.cutsceneVM.camera.active ? bejsonEngine.cutsceneVM.camera.y : py;
+
+      let camX = focusX - viewportWorldW / 2 + screenEffects.shake.offsetX;
+      let camY = focusY - viewportWorldH / 2 + screenEffects.shake.offsetY;
 
       camX = Math.max(clampMinX, Math.min(clampMaxX, camX));
       camY = Math.max(clampMinY, Math.min(clampMaxY, camY));
@@ -761,6 +1189,15 @@ export const GameViewport: React.FC<Props> = ({
         }
       );
 
+      // Boomerang collision against solid BEJSON terrain tiles (castle walls, towers, moat)
+      projectilePhysics.boomerangs.forEach(b => {
+        if (b.outwardTimer > 0 && isOverworldSolidAt(b.x, b.y, 4, 4, 4)) {
+          b.outwardTimer = 0;
+          soundEngine.playHitSFX();
+          screenEffects.triggerShake(3, 0.1);
+        }
+      });
+
       // Check Boomerang hit against enemies
       projectilePhysics.boomerangs.forEach(b => {
         enemiesRef.current = enemiesRef.current.map(e => {
@@ -799,8 +1236,11 @@ export const GameViewport: React.FC<Props> = ({
             spatialWorldEngine.enterShadowCaveFromOverworld(px, py);
           } else if (bejsonEngine.currentLevelSlug === 'shadow_cave') {
             spatialWorldEngine.exitShadowCaveToOverworld();
+          } else if (bejsonEngine.currentLevelSlug === 'ganons_tower') {
+            spatialWorldEngine.activeDomain = 'OVERWORLD';
           }
           bejsonEngine.switchLevelByUuid(port.targetLvlUuid, port.targetX, port.targetY);
+          bejsonEngine.cutsceneVM.notifyLevelChanged(bejsonEngine.currentLevelSlug);
           syncEnemiesForLevel(bejsonEngine.currentLevelSlug);
           syncPropsForLevel(bejsonEngine.currentLevelSlug);
           soundEngine.playChimeSFX();
@@ -835,6 +1275,10 @@ export const GameViewport: React.FC<Props> = ({
           }
 
           if (p.type === 'arrow' || p.type === 'bolt') {
+            if (isOverworldSolidAt(nx, ny, 3, 3, 3)) {
+              soundEngine.playHitSFX();
+              return { ...p, x: nx, y: ny, timer: 0 };
+            }
             const isBolt = p.type === 'bolt';
             const dmg = isBolt ? 35 : 20;
             const kbForce = isBolt ? 12.0 : 8.0;
@@ -854,53 +1298,128 @@ export const GameViewport: React.FC<Props> = ({
         })
         .filter(p => p.timer > 0);
 
-      // Update Enemy AI & Vector Knockback (frozen on Game Over)
+      // Update Enemy AI, Stagger States & BEJSON Combat Contact Resolution (frozen on Game Over)
+      const isSwingingNow = Boolean((slashAnimRef.current && slashAnimRef.current.timer > 0) || (spinAnimRef.current && spinAnimRef.current.timer > 0));
+      const equippedTunicSpec = combatEngine.getTunicSpec(shadowEngine.equippedTunicSlug);
+      const equippedShieldSpec = combatEngine.getShieldSpec(shadowEngine.equippedShieldSlug);
+      const playerBaseStat = combatEngine.getActorStats('player');
+
       enemiesRef.current = bejsonEngine.isGameOver ? enemiesRef.current : enemiesRef.current.map(e => {
         if (e.hp <= 0) return e;
 
         // Apply Enemy Knockback & Friction
-        let ex = e.x + e.knockback.vx;
-        let ey = e.y + e.knockback.vy;
+        let targetEx = e.x + e.knockback.vx;
+        let targetEy = e.y + e.knockback.vy;
         physicsEngine.applyFriction(e.knockback, 0.82);
 
-        // AI Chasing logic when not heavily knocked back
-        const dist = Math.hypot(bejsonEngine.playerX - ex, bejsonEngine.playerY - ey);
-        if (Math.hypot(e.knockback.vx, e.knockback.vy) < 0.5 && dist < 180 && dist > 18) {
+        const nextStagger = Math.max(0, e.staggerTimer - 1);
+
+        // AI Chasing logic when not heavily knocked back and not staggered
+        const dist = Math.hypot(bejsonEngine.playerX - targetEx, bejsonEngine.playerY - targetEy);
+        if (nextStagger <= 0 && Math.hypot(e.knockback.vx, e.knockback.vy) < 0.5 && dist < 180 && dist > 18) {
           const eSpeed = e.type === 'guard' ? 1.4 : 0.9;
-          ex += ((bejsonEngine.playerX - ex) / dist) * eSpeed;
-          ey += ((bejsonEngine.playerY - ey) / dist) * eSpeed;
+          targetEx += ((bejsonEngine.playerX - targetEx) / dist) * eSpeed;
+          targetEy += ((bejsonEngine.playerY - targetEy) / dist) * eSpeed;
         }
 
-        // Check AABB collision with player to deal damage & trigger player knockback
-        const hitPlayer = physicsEngine.checkAABBRaw(ex - 8, ey - 8, 16, 16, px - 8, py - 8, 16, 16);
+        // Axis-separated BEJSON solid tile collision for enemies
+        let ex = e.x;
+        let ey = e.y;
+        const clampedEx = Math.max(20, Math.min(mapWorldWidth - 20, targetEx));
+        if (!isOverworldSolidAt(clampedEx, ey, 7, 4, 7)) ex = clampedEx;
+        const clampedEy = Math.max(20, Math.min(mapWorldHeight - 20, targetEy));
+        if (!isOverworldSolidAt(ex, clampedEy, 7, 4, 7)) ey = clampedEy;
+
+        let updatedStagger = nextStagger;
+        let updatedKnockback = e.knockback;
+
+        // Check AABB collision with player (skipped while enemy is staggered)
+        const hitPlayer = updatedStagger <= 0 && physicsEngine.checkAABBRaw(ex - 8, ey - 8, 16, 16, px - 8, py - 8, 16, 16);
         if (hitPlayer && playerHurtRef.current <= 0 && !bejsonEngine.isGameOver) {
-          if (!bejsonEngine.isGodMode) {
-            bejsonEngine.playerHp = Math.max(0, bejsonEngine.playerHp - e.attack);
+          const relX = ex - px;
+          const relY = ey - py;
+          const facingDir = bejsonEngine.playerFacing;
+          const isFacingEnemy =
+            (facingDir === 'UP' && relY <= 4) ||
+            (facingDir === 'DOWN' && relY >= -4) ||
+            (facingDir === 'LEFT' && relX <= 4) ||
+            (facingDir === 'RIGHT' && relX >= -4);
+
+          const isActiveGuard = isShieldBlockingRef.current && !isSheathedRef.current;
+          const isFrontalShield = !isSheathedRef.current && !isSwingingNow && isFacingEnemy;
+          const shieldBlocking = isActiveGuard || isFrontalShield;
+          const isPerfectBlock = isActiveGuard && perfectBlockTimerRef.current > 0;
+
+          const hit = combatEngine.calculateCombatHit({
+            attackerBaseAttack: e.attack,
+            swordBonus: 0,
+            attackerAffinity: e.affinity,
+            defenderAffinity: playerBaseStat?.affinity ?? 'DARK',
+            chargeMode: 'NORMAL',
+            targetBaseDefense: playerBaseStat?.baseDefense ?? 8,
+            tunicDefense: equippedTunicSpec?.defenseBonus ?? 5,
+            shieldBlocking,
+            shieldAbsorptionPct: equippedShieldSpec?.blockAbsorptionPct ?? 0.6,
+            isPerfectBlock
+          });
+
+          if (!bejsonEngine.isGodMode && hit.finalDamage > 0) {
+            bejsonEngine.playerHp = Math.max(0, bejsonEngine.playerHp - hit.finalDamage);
             if (bejsonEngine.playerHp <= 0) {
               bejsonEngine.isGameOver = true;
             }
           }
-          soundEngine.playPlayerHurtSFX();
-          screenEffects.triggerShake(10, 0.35);
-          screenEffects.triggerFlash('#DE2626', 0.55, 0.25);
-          playerHurtRef.current = 24; // Invincibility frames (24f parity)
 
-          // Vector knockback on player away from enemy
-          playerKnockbackRef.current = physicsEngine.calculateKnockbackVector(ex, ey, px, py, 9.0);
+          if (hit.isPerfectBlock) {
+            soundEngine.playShieldBlockSFX(true);
+            screenEffects.triggerFlash('#FFFFFF', 0.42, 0.16);
+            screenEffects.triggerShake(4, 0.12);
+            pushCombatPopup(px, py - 24, 'PERFECT BLOCK!', '#fde047', 48);
+            if (hit.didStagger) {
+              updatedStagger = hit.staggerFrames;
+              updatedKnockback = physicsEngine.calculateKnockbackVector(px, py, ex, ey, 9.5);
+              pushCombatPopup(ex, ey - 22, 'STAGGERED!', '#38bdf8', 52);
+            }
+          } else if (hit.wasBlocked) {
+            soundEngine.playShieldBlockSFX(false);
+            screenEffects.triggerShake(4, 0.16);
+            screenEffects.triggerFlash('#94a3b8', 0.22, 0.12);
+            pushCombatPopup(
+              px,
+              py - 22,
+              hit.finalDamage === 0 ? 'BLOCKED!' : `BLK -${hit.finalDamage}`,
+              hit.finalDamage === 0 ? '#34d399' : '#e2e8f0',
+              42
+            );
+          } else {
+            soundEngine.playPlayerHurtSFX();
+            screenEffects.triggerShake(10, 0.35);
+            screenEffects.triggerFlash('#DE2626', 0.55, 0.25);
+            pushCombatPopup(px, py - 22, `-${hit.finalDamage} HP`, '#DE2626', 44);
+          }
+
+          playerHurtRef.current = 24; // Invincibility frames
+
+          // Knockback resistance from equipped BEJSON shield when blocking
+          const kbResist = shieldBlocking ? equippedShieldSpec?.knockbackResistPct ?? 0 : 0;
+          const kbForce = 9.0 * (1 - kbResist);
+          playerKnockbackRef.current = physicsEngine.calculateKnockbackVector(ex, ey, px, py, kbForce);
         }
 
         return {
           ...e,
-          x: Math.max(20, Math.min(mapWorldWidth - 20, ex)),
-          y: Math.max(20, Math.min(mapWorldHeight - 20, ey)),
-          hurtTime: Math.max(0, e.hurtTime - 1)
+          x: ex,
+          y: ey,
+          hurtTime: Math.max(0, e.hurtTime - 1),
+          staggerTimer: updatedStagger,
+          knockback: updatedKnockback
         };
       });
 
-      // Decrement sword cooldown
-      if (swordCooldownRef.current > 0) {
-        swordCooldownRef.current--;
-      }
+      // Update floating combat popups
+      combatPopupsRef.current = combatPopupsRef.current
+        .map(pop => ({ ...pop, y: pop.y - 0.35, timer: pop.timer - 1 }))
+        .filter(pop => pop.timer > 0);
 
       // Clear Canvas Background
       ctx.fillStyle = '#050505';
@@ -912,932 +1431,89 @@ export const GameViewport: React.FC<Props> = ({
       ctx.translate(-camX, -camY);
 
       const isShadowCave = bejsonEngine.currentLevelSlug === 'shadow_cave';
+      const isGanonsTower = bejsonEngine.currentLevelSlug === 'ganons_tower';
+      const isGothicInterior = isShadowCave || isGanonsTower;
 
-      // 1. PASS 1 (BG1): TERRAIN BACKGROUND METATILE GRID RENDERING
-      for (let r = minRow; r <= maxRow; r++) {
-        for (let c = minCol; c <= maxCol; c++) {
-          const tx = c * tileUnitPx;
-          const ty = r * tileUnitPx;
-          const isBoundary = r === 0 || r === tilesH - 1 || c === 0 || c === tilesW - 1;
-          const isSouthExitGap = isShadowCave && r === tilesH - 1 && c >= 15 && c <= 17;
-
-          if (isBoundary && !isSouthExitGap) {
-            ctx.fillStyle = isShadowCave ? '#1f1924' : '#1c281e';
-            ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-
-            ctx.fillStyle = isShadowCave ? '#2d2436' : '#2d4232';
-            ctx.fillRect(tx + 2, ty + 2, tileUnitPx - 4, 12);
-
-            ctx.strokeStyle = isShadowCave ? '#110c17' : '#0f1710';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
-          } else if (bejsonEngine.currentLevelSlug === 'debug_chamber') {
-            const isHallway = (c >= 30 && c <= 33) || (r >= 30 && r <= 33);
-            if (isHallway) {
-              const altWay = (r + c) % 2 === 0;
-              ctx.fillStyle = altWay ? '#52525b' : '#3f3f46';
-              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-              ctx.strokeStyle = '#27272a';
-              ctx.lineWidth = 0.5;
-              ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
-            } else if (c < 30 && r < 30) {
-              const alt = (r + c) % 2 === 0;
-              ctx.fillStyle = alt ? '#2e7d32' : '#256628';
-              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-            } else if (c > 33 && r < 30) {
-              const alt = (r + c) % 2 === 0;
-              ctx.fillStyle = alt ? '#26262a' : '#1e1e22';
-              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-              ctx.strokeStyle = '#333338';
-              ctx.lineWidth = 0.5;
-              ctx.strokeRect(tx + 1, ty + 1, tileUnitPx - 2, tileUnitPx - 2);
-            } else if (c < 30 && r > 33) {
-              const alt = (r + c) % 2 === 0;
-              ctx.fillStyle = alt ? '#3f3f46' : '#27272a';
-              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-            } else {
-              const alt = (r + c) % 2 === 0;
-              ctx.fillStyle = alt ? '#b45309' : '#92400e';
-              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-            }
-          } else if (isShadowCave) {
-            // Supertile 0x00: Shadow Cave (Home Base) — 32x32 metatiles (512x512 px) with 4 Quadrants
-            const isCenterPath = c >= 15 && c <= 17 && r >= 14;
-            if (isCenterPath) {
-              ctx.fillStyle = '#7f1d1d';
-              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-              ctx.fillStyle = '#991b1b';
-              ctx.fillRect(tx + 2, ty + 2, tileUnitPx - 4, tileUnitPx - 4);
-            } else {
-              const alt = (r + c) % 2 === 0;
-              ctx.fillStyle = alt ? '#26262a' : '#1e1e22';
-              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-              ctx.strokeStyle = '#333338';
-              ctx.lineWidth = 0.5;
-              ctx.strokeRect(tx + 1, ty + 1, tileUnitPx - 2, tileUnitPx - 2);
-            }
-            // Subtle 256px Quadrant dividing lines (c === 16 or r === 16)
-            if (c === 16 || r === 16) {
-              ctx.strokeStyle = 'rgba(245, 158, 11, 0.16)';
-              ctx.lineWidth = 1;
-              ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
-            }
-          } else {
-            // Empty 8x8 Overworld Grid (4096x4096 px, 64 Sectors of 32x32 metatiles = 512x512 px)
-            const altGrass = (r + c) % 2 === 0;
-            const s38 = bejsonEngine.getOverworldSector38Tile(c, r);
-            if (s38) {
-              const tileColors: Record<number, string> = {
-                1: '#52525b', 4: '#1d4ed8', 5: '#3f3f46', 7: '#991b1b', 8: '#f59e0b',
-                10: '#1e3a24', 11: '#14532d', 12: '#78350f', 14: '#1e1b4b', 15: '#166534',
-                16: '#064e3b', 17: '#15803d', 19: '#eab308',
-                20: '#3f3f46', 21: '#52525b', 22: '#DE2626', 23: '#27272a'
-              };
-              ctx.fillStyle = tileColors[s38.ground] || '#1e3a24';
-              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-              if (s38.ground === 20 || s38.ground === 21) {
-                ctx.strokeStyle = '#18181b';
-                ctx.lineWidth = 1;
-                ctx.strokeRect(tx + 0.5, ty + 0.5, tileUnitPx - 1, tileUnitPx - 1);
-              } else if (s38.ground === 22) {
-                ctx.fillStyle = '#09090b';
-                ctx.fillRect(tx + 3, ty + 2, tileUnitPx - 6, tileUnitPx - 4);
-              }
-              if (s38.decor > 0) {
-                ctx.fillStyle = tileColors[s38.decor] || '#166534';
-                ctx.fillRect(tx + 3, ty + 3, tileUnitPx - 6, tileUnitPx - 6);
-              }
-            } else {
-              ctx.fillStyle = altGrass ? '#1e3a24' : '#19311e';
-              ctx.fillRect(tx, ty, tileUnitPx, tileUnitPx);
-            }
-
-            // 512px Sector Boundary Grid Marker (every 32 metatiles)
-            if (c % 32 === 0 || r % 32 === 0) {
-              ctx.strokeStyle = 'rgba(52, 211, 153, 0.22)';
-              ctx.lineWidth = 1;
-              ctx.strokeRect(tx, ty, tileUnitPx, tileUnitPx);
-            }
-          }
-        }
-      }
-
-      // Render Shadow Cave Home Base Altar / Inscription Pedestal in North-Center of Shadow Cave
-      if (isShadowCave) {
-        ctx.fillStyle = '#18181b';
-        ctx.fillRect(256 - 32, 112, 64, 32);
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(256 - 32, 112, 64, 32);
-        ctx.fillStyle = '#DE2626';
-        ctx.font = 'bold 8px monospace';
-        ctx.fillText('SHADOW CAVE', 256 - 26, 126);
-        ctx.fillStyle = '#a1a1aa';
-        ctx.font = '7px monospace';
-        ctx.fillText('HOME BASE · 0x00', 256 - 30, 138);
-      } else if (bejsonEngine.currentLevelSlug === 'overworld_grid') {
-        // Render Shadow Cave Exterior Entrance Structure in Sector 0x1B (tile 112, 112 -> 1792, 1792)
-        const caveX = 112 * tileUnitPx;
-        const caveY = 112 * tileUnitPx;
-        ctx.fillStyle = '#27272a';
-        ctx.fillRect(caveX - 32, caveY - 28, 64, 40);
-        ctx.strokeStyle = '#52525b';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(caveX - 32, caveY - 28, 64, 40);
-        // Dark cave mouth opening
-        ctx.fillStyle = '#09090b';
-        ctx.fillRect(caveX - 14, caveY - 8, 28, 22);
-      }
-
-      // 2. CONSTRUCT Y-SORTED DRAW QUEUE (2.5D DEPTH SORTING FROM TOP TO BOTTOM)
-      const renderQueue: RenderableEntity[] = [];
-
-      // Add Props
-      propsRef.current.forEach(pr => {
-        if (!pr.destroyed) {
-          renderQueue.push({ sortY: pr.y + 6, type: 'prop', data: pr });
-        }
+      // PASS 1 (BG1): Terrain grid & floor decals
+      renderTerrainPass({
+        ctx,
+        minCol,
+        maxCol,
+        minRow,
+        maxRow,
+        tilesW,
+        tilesH,
+        tileUnitPx,
+        camX,
+        camY,
+        viewportWorldW,
+        viewportWorldH,
+        tick,
+        isShadowCave,
+        isGanonsTower,
+        isGothicInterior,
+        shadowCaveWorldObjs,
+        ganonsTowerWorldObjs
       });
 
-      // Add Dropped Items
-      projectilePhysics.droppedItems.forEach(item => {
-        renderQueue.push({ sortY: item.y, type: 'item', data: item });
+      // PASS 2 & 3: Y-sorted entities, player, enemies, props, BG2 overhead arches & combat popups
+      renderEntityAndOverheadPasses({
+        ctx,
+        px,
+        py,
+        camX,
+        camY,
+        viewportWorldW,
+        viewportWorldH,
+        tileUnitPx,
+        tick,
+        isShadowCave,
+        isGanonsTower,
+        isGothicInterior,
+        isOverworld,
+        isMoving,
+        isSheathed: isSheathedRef.current,
+        isShieldBlocking: isShieldBlockingRef.current,
+        perfectBlockTimer: perfectBlockTimerRef.current,
+        playerHurtTimer: playerHurtRef.current,
+        isCharging: isChargingRef.current,
+        bHeldTime: bHeldTimeRef.current,
+        slashAnim: slashAnimRef.current,
+        spinAnim: spinAnimRef.current,
+        equippedTunicColor: equippedTunicSpec?.colorHex,
+        equippedShieldColor: equippedShieldSpec?.colorHex,
+        shadowCaveWorldObjs,
+        ganonsTowerWorldObjs,
+        overworldWorldObjs,
+        props: propsRef.current,
+        enemies: enemiesRef.current,
+        otherProjectiles: otherProjectilesRef.current,
+        combatPopups: combatPopupsRef.current,
+        cutsceneBridge
       });
-
-      // Add Portals
-      const levelPortals = bejsonEngine.getPortalsForLevel(bejsonEngine.currentLevelSlug);
-      levelPortals.forEach(port => {
-        renderQueue.push({ sortY: port.sourceY * tileUnitPx, type: 'portal', data: port });
-      });
-
-      // Add Enemies
-      enemiesRef.current.forEach(e => {
-        if (e.hp > 0) {
-          renderQueue.push({ sortY: e.y + 10, type: 'enemy', data: e });
-        }
-      });
-
-      // Add Projectiles
-      otherProjectilesRef.current.forEach(p => {
-        renderQueue.push({ sortY: p.y, type: 'projectile', data: p });
-      });
-
-      // Add Player (Shadow Link)
-      renderQueue.push({ sortY: py + 8, type: 'player', data: null });
-
-      // SORT DRAW QUEUE BY Y COORDINATE (Top-to-Bottom Render Order)
-      renderQueue.sort((a, b) => a.sortY - b.sortY);
-
-      // 3. EXECUTE Y-SORTED RENDERING
-      renderQueue.forEach(item => {
-        if (item.type === 'prop') {
-          const pr: DestructibleProp = item.data;
-          if (pr.x < camX - 20 || pr.x > camX + viewportWorldW + 20 || pr.y < camY - 20 || pr.y > camY + viewportWorldH + 20) return;
-
-          if (pr.type === 'pedestal') {
-            // Golden Item Testing Pedestal Base
-            ctx.fillStyle = '#09090b';
-            ctx.fillRect(pr.x - 14, pr.y - 2, 28, 12);
-            ctx.fillStyle = '#f59e0b';
-            ctx.fillRect(pr.x - 12, pr.y - 12, 24, 10);
-            ctx.strokeStyle = '#DE2626';
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(pr.x - 12, pr.y - 12, 24, 10);
-
-            // Floating Item Icon
-            ctx.font = '16px sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(pr.icon || '🪃', pr.x, pr.y - 16);
-            ctx.fillStyle = '#ffffff';
-            ctx.font = 'bold 8px monospace';
-            ctx.fillText(pr.title || 'ITEM', pr.x, pr.y + 18);
-          } else if (pr.type === 'pot') {
-            ctx.fillStyle = '#b45309';
-            ctx.beginPath();
-            ctx.arc(pr.x, pr.y + 1, 9, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#d97706';
-            ctx.beginPath();
-            ctx.arc(pr.x - 2, pr.y - 1, 7, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#78350f';
-            ctx.fillRect(pr.x - 7, pr.y - 7, 14, 3);
-            ctx.fillStyle = '#fef3c7';
-            ctx.fillRect(pr.x - 4, pr.y - 6, 3, 2);
-          } else {
-            ctx.fillStyle = '#14532d';
-            ctx.beginPath();
-            ctx.arc(pr.x, pr.y + 2, 11, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#15803d';
-            ctx.beginPath();
-            ctx.arc(pr.x - 2, pr.y - 1, 9, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#22c55e';
-            ctx.beginPath();
-            ctx.arc(pr.x - 4, pr.y - 3, 5, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#ef4444';
-            ctx.fillRect(pr.x + 3, pr.y - 2, 2, 2);
-            ctx.fillRect(pr.x - 5, pr.y + 3, 2, 2);
-          }
-        } else if (item.type === 'item') {
-          const drop: DroppedItem = item.data;
-          if (drop.x < camX - 20 || drop.x > camX + viewportWorldW + 20 || drop.y < camY - 20 || drop.y > camY + viewportWorldH + 20) return;
-
-          if (drop.type === 'rupee') {
-            ctx.fillStyle = '#10b981';
-            ctx.beginPath();
-            ctx.moveTo(drop.x, drop.y - 7);
-            ctx.lineTo(drop.x + 5, drop.y);
-            ctx.lineTo(drop.x, drop.y + 7);
-            ctx.lineTo(drop.x - 5, drop.y);
-            ctx.closePath();
-            ctx.fill();
-            ctx.fillStyle = '#a7f3d0';
-            ctx.fillRect(drop.x - 1, drop.y - 4, 2, 4);
-          } else if (drop.type === 'heart') {
-            ctx.fillStyle = '#DE2626';
-            ctx.beginPath();
-            ctx.arc(drop.x - 3, drop.y - 2, 3, 0, Math.PI * 2);
-            ctx.arc(drop.x + 3, drop.y - 2, 3, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.beginPath();
-            ctx.moveTo(drop.x - 6, drop.y - 1);
-            ctx.lineTo(drop.x, drop.y + 6);
-            ctx.lineTo(drop.x + 6, drop.y - 1);
-            ctx.fill();
-          } else if (drop.type === 'bomb') {
-            ctx.fillStyle = '#38bdf8';
-            ctx.beginPath();
-            ctx.arc(drop.x, drop.y, 5, 0, Math.PI * 2);
-            ctx.fill();
-          } else {
-            ctx.fillStyle = '#f59e0b';
-            ctx.fillRect(drop.x - 2, drop.y - 5, 4, 10);
-          }
-        } else if (item.type === 'portal') {
-          const port = item.data;
-          const portPx = port.sourceX * tileUnitPx;
-          const portPy = port.sourceY * tileUnitPx;
-          ctx.fillStyle = '#DE2626';
-          ctx.beginPath();
-          ctx.arc(portPx, portPy, 10 + Math.sin(tick * 0.2) * 2, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#ffffff';
-          ctx.font = '8px Source Code Pro';
-          ctx.fillText('PORTAL', portPx - 18, portPy - 14);
-        } else if (item.type === 'ganon') {
-          // Throne Platform
-          ctx.fillStyle = '#7f1d1d';
-          ctx.fillRect(470, 110, 84, 50);
-          ctx.fillStyle = '#f59e0b';
-          ctx.strokeRect(470, 110, 84, 50);
-
-          // Torch Flames
-          [440, 584].forEach(torchX => {
-            ctx.fillStyle = '#334155';
-            ctx.fillRect(torchX - 6, 120, 12, 24);
-            ctx.fillStyle = tick % 10 < 5 ? '#f97316' : '#ef4444';
-            ctx.beginPath();
-            ctx.arc(torchX, 114, 6, 0, Math.PI * 2);
-            ctx.fill();
-          });
-
-          // GANON Demon Pig King
-          const gx = 512;
-          const gy = 135;
-
-          ctx.fillStyle = '#991b1b';
-          ctx.fillRect(gx - 20, gy - 10, 40, 30);
-          ctx.fillStyle = '#312e81';
-          ctx.fillRect(gx - 14, gy - 8, 28, 24);
-
-          ctx.fillStyle = '#f59e0b';
-          ctx.fillRect(gx - 18, gy - 12, 8, 8);
-          ctx.fillRect(gx + 10, gy - 12, 8, 8);
-
-          ctx.fillStyle = '#1e1b4b';
-          ctx.beginPath();
-          ctx.arc(gx, gy - 16, 12, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = '#4338ca';
-          ctx.fillRect(gx - 5, gy - 14, 10, 6);
-
-          ctx.fillStyle = '#ef4444';
-          ctx.fillRect(gx - 7, gy - 19, 4, 3);
-          ctx.fillRect(gx + 3, gy - 19, 4, 3);
-
-          ctx.fillStyle = '#f59e0b';
-          ctx.fillRect(gx - 22, gy - 26, 3, 42);
-        } else if (item.type === 'enemy') {
-          const e: EnemyState = item.data;
-          if (e.x < camX - 20 || e.x > camX + viewportWorldW + 20 || e.y < camY - 20 || e.y > camY + viewportWorldH + 20) return;
-
-          if (e.type === 'slime') {
-            const squish = Math.sin(tick * 0.2) * 2;
-            ctx.fillStyle = e.hurtTime > 0 ? '#ffffff' : '#16a34a';
-            ctx.beginPath();
-            ctx.ellipse(e.x, e.y, 11 + squish, 9 - squish, 0, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#86efac';
-            ctx.fillRect(e.x - 4, e.y - 5, 3, 3);
-
-            ctx.fillStyle = '#000000';
-            ctx.fillRect(e.x - 5, e.y - 1, 3, 3);
-            ctx.fillRect(e.x + 2, e.y - 1, 3, 3);
-          } else {
-            ctx.fillStyle = e.hurtTime > 0 ? '#ffffff' : '#2563eb';
-            ctx.fillRect(e.x - 10, e.y - 10, 20, 20);
-
-            ctx.fillStyle = '#94a3b8';
-            ctx.fillRect(e.x - 8, e.y - 14, 16, 8);
-            ctx.fillStyle = '#0f172a';
-            ctx.fillRect(e.x - 6, e.y - 11, 12, 2);
-
-            ctx.fillStyle = '#cbd5e1';
-            ctx.fillRect(e.x + 10, e.y - 16, 2, 28);
-          }
-
-          // HP Bar
-          ctx.fillStyle = '#18181b';
-          ctx.fillRect(e.x - 12, e.y - 20, 24, 3);
-          ctx.fillStyle = '#DE2626';
-          ctx.fillRect(e.x - 12, e.y - 20, (e.hp / e.maxHp) * 24, 3);
-        } else if (item.type === 'projectile') {
-          const p: OtherProjectile = item.data;
-          if (p.type === 'arrow') {
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(p.x - 2, p.y - 2, 5, 5);
-          } else if (p.type === 'bolt') {
-            ctx.fillStyle = '#DE2626';
-            ctx.fillRect(p.x - 3, p.y - 3, 7, 7);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(p.x - 1, p.y - 1, 3, 3);
-          } else if (p.type === 'bomb') {
-            ctx.fillStyle = tick % 10 < 5 ? '#DE2626' : '#18181b';
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } else if (item.type === 'player') {
-          // =========================================================================
-          // SHADOW LINK SPRITE RENDERING (STRICT PALETTE: #000000, #FFFFFF, #DE2626)
-          // =========================================================================
-          const isSlashing = slashAnimRef.current && slashAnimRef.current.timer > 0;
-          const isSpinning = spinAnimRef.current && spinAnimRef.current.timer > 0;
-          const isSwordActive = isSlashing || isChargingRef.current || isSpinning;
-
-          // =========================================================================
-          // SHADOW LINK DIRECTIONAL LAYER ORDER (SWORD OVER BODY WHEN FACING RIGHT/DOWN)
-          // =========================================================================
-          const facing = bejsonEngine.playerFacing;
-          const isSheathed = isSheathedRef.current;
-          const isSwordOverBody = facing === 'RIGHT' || facing === 'DOWN';
-
-          // Helper: Render Sword Slash Arc
-          const renderSwordSlash = () => {
-            if (slashAnimRef.current && slashAnimRef.current.timer > 0) {
-              const anim = slashAnimRef.current;
-              const maxT = anim.maxTimer || 14;
-              const progress = 1 - anim.timer / maxT;
-              const varIdx = anim.variation ?? 0;
-
-              let baseAngle = Math.PI / 2;
-              if (anim.dir === 'UP') baseAngle = -Math.PI / 2;
-              if (anim.dir === 'LEFT') baseAngle = Math.PI;
-              if (anim.dir === 'RIGHT') baseAngle = 0;
-
-              // 3 Variations of Sweep Angle and Blade Extension
-              let sweepSpan = Math.PI * 1.15;
-              let extensionBonus = 3;
-              if (varIdx === 1) {
-                sweepSpan = Math.PI * 0.9;
-                extensionBonus = 5;
-              } else if (varIdx === 2) {
-                sweepSpan = Math.PI * 1.3;
-                extensionBonus = 2;
-              }
-
-              const startAngle = baseAngle - sweepSpan * 0.5;
-              const currentSweep = (progress - 0.5) * sweepSpan;
-              const currentBladeAngle = baseAngle + currentSweep;
-
-              const bladeLength = 28 + extensionBonus;
-              const bladeX = px + Math.cos(currentBladeAngle) * bladeLength;
-              const bladeY = py + Math.sin(currentBladeAngle) * bladeLength;
-
-              // 1. Dynamic Crescent Trail
-              const trailStartAngle = Math.max(startAngle, currentBladeAngle - Math.PI * 0.55);
-              ctx.fillStyle = varIdx === 1 ? 'rgba(255, 255, 255, 0.45)' : 'rgba(222, 38, 38, 0.4)';
-              ctx.beginPath();
-              ctx.arc(px, py, bladeLength + 2, trailStartAngle, currentBladeAngle);
-              ctx.lineTo(px, py);
-              ctx.closePath();
-              ctx.fill();
-
-              // 2. White Blade Core
-              ctx.strokeStyle = '#ffffff';
-              ctx.lineWidth = 3;
-              ctx.beginPath();
-              ctx.moveTo(px, py);
-              ctx.lineTo(bladeX, bladeY);
-              ctx.stroke();
-
-              // 3. Dark Crimson Edge Aura (#DE2626)
-              ctx.strokeStyle = '#DE2626';
-              ctx.lineWidth = 5;
-              ctx.beginPath();
-              ctx.moveTo(px + Math.cos(currentBladeAngle) * 5, py + Math.sin(currentBladeAngle) * 5);
-              ctx.lineTo(bladeX, bladeY);
-              ctx.stroke();
-
-              // 4. Blade Tip Spark
-              ctx.fillStyle = '#ffffff';
-              ctx.fillRect(bladeX - 1.5, bladeY - 1.5, 3, 3);
-            }
-          };
-
-          // Helper: Render Obsidian Shield
-          const renderObsidianShield = () => {
-            if (isSheathed) {
-              // SHEATHED: Shield is mounted on Link's back
-              if (facing === 'UP') {
-                // Looking away (UP) while sheathed: We see the FRONT of the shield mounted on Link's back
-                const sW = 12;
-                const sH = 15;
-                const sX = px - 6;
-                const sY = py - 8;
-
-                ctx.fillStyle = '#000000';
-                ctx.beginPath();
-                ctx.moveTo(sX, sY);
-                ctx.lineTo(sX + sW, sY);
-                ctx.lineTo(sX + sW, sY + sH - 4);
-                ctx.lineTo(sX + sW / 2, sY + sH);
-                ctx.lineTo(sX, sY + sH - 4);
-                ctx.closePath();
-                ctx.fill();
-
-                ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = 1.5;
-                ctx.stroke();
-
-                ctx.fillStyle = '#DE2626';
-                ctx.beginPath();
-                ctx.moveTo(sX + 2, sY + 3);
-                ctx.lineTo(sX + sW - 2, sY + 3);
-                ctx.lineTo(sX + sW / 2, sY + sH - 3);
-                ctx.closePath();
-                ctx.fill();
-
-                ctx.fillStyle = '#ffffff';
-                ctx.beginPath();
-                ctx.moveTo(sX + 4, sY + 5);
-                ctx.lineTo(sX + sW - 4, sY + 5);
-                ctx.lineTo(sX + sW / 2, sY + sH - 5);
-                ctx.closePath();
-                ctx.fill();
-              } else if (facing === 'LEFT' || facing === 'RIGHT') {
-                // Sheathed side profile on back
-                const sX = facing === 'LEFT' ? px - 10 : px + 2;
-                const sY = py - 7;
-                const sW = 4;
-                const sH = 14;
-
-                ctx.fillStyle = '#000000';
-                ctx.fillRect(sX, sY, sW, sH);
-
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(sX, sY, 1.5, sH);
-
-                ctx.fillStyle = '#DE2626';
-                ctx.fillRect(sX + 1, sY + 3, 2, sH - 6);
-              }
-              // When facing DOWN and sheathed, shield is on back behind torso (hidden)
-            } else {
-              // UNSHEATHED: Shield is held in Link's hand (NOT on back!)
-              if (facing === 'UP') {
-                // Facing away (UP) while holding shield in hand:
-                // Held in left hand sticking out to side, showing back of shield texture
-                const sW = 10;
-                const sH = 14;
-                const sX = px - 14;
-                const sY = py - 4;
-
-                // Solid Black Back Texture
-                ctx.fillStyle = '#000000';
-                ctx.beginPath();
-                ctx.moveTo(sX, sY);
-                ctx.lineTo(sX + sW, sY);
-                ctx.lineTo(sX + sW, sY + sH - 3);
-                ctx.lineTo(sX + sW / 2, sY + sH);
-                ctx.lineTo(sX, sY + sH - 3);
-                ctx.closePath();
-                ctx.fill();
-
-                // Crisp White Rim
-                ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = 1.2;
-                ctx.stroke();
-
-                // Dark Grey Handle Straps & Crimson Central Grip
-                ctx.fillStyle = '#27272a';
-                ctx.fillRect(sX + 2, sY + 3, sW - 4, 3);
-                ctx.fillRect(sX + 2, sY + 8, sW - 4, 2);
-
-                ctx.fillStyle = '#DE2626';
-                ctx.fillRect(sX + sW / 2 - 1, sY + 3, 2, 3);
-              } else if (facing === 'LEFT' || facing === 'RIGHT') {
-                // Side Profile in Hand
-                const sX = facing === 'LEFT' ? px - 11 : px + 7;
-                const sY = py - 4;
-                const sW = 4;
-                const sH = 14;
-
-                ctx.fillStyle = '#000000';
-                ctx.fillRect(sX, sY, sW, sH);
-
-                ctx.fillStyle = '#ffffff';
-                if (facing === 'LEFT') {
-                  ctx.fillRect(sX, sY, 1.5, sH);
-                } else {
-                  ctx.fillRect(sX + sW - 1.5, sY, 1.5, sH);
-                }
-
-                ctx.fillStyle = '#DE2626';
-                ctx.fillRect(sX + 1, sY + 3, 2, sH - 6);
-
-                ctx.fillStyle = '#ffffff';
-                ctx.fillRect(sX + 1, sY + 6, 2, 2);
-              } else {
-                // FRONT VIEW (DOWN) - Shield in hand facing camera
-                const sW = 12;
-                const sH = 15;
-                const sX = px - 14;
-                const sY = py - 3;
-
-                ctx.fillStyle = '#000000';
-                ctx.beginPath();
-                ctx.moveTo(sX, sY);
-                ctx.lineTo(sX + sW, sY);
-                ctx.lineTo(sX + sW, sY + sH - 4);
-                ctx.lineTo(sX + sW / 2, sY + sH);
-                ctx.lineTo(sX, sY + sH - 4);
-                ctx.closePath();
-                ctx.fill();
-
-                ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = 1.5;
-                ctx.stroke();
-
-                ctx.fillStyle = '#DE2626';
-                ctx.beginPath();
-                ctx.moveTo(sX + 2, sY + 3);
-                ctx.lineTo(sX + sW - 2, sY + 3);
-                ctx.lineTo(sX + sW / 2, sY + sH - 3);
-                ctx.closePath();
-                ctx.fill();
-
-                ctx.fillStyle = '#ffffff';
-                ctx.beginPath();
-                ctx.moveTo(sX + 4, sY + 5);
-                ctx.lineTo(sX + sW - 4, sY + 5);
-                ctx.lineTo(sX + sW / 2, sY + sH - 5);
-                ctx.closePath();
-                ctx.fill();
-              }
-            }
-          };
-
-          const shieldSlot = isSheathed ? 'BACK_MOUNT' : 'LEFT_HAND';
-          const shieldLayerOrder = spritePerspectiveEngine.determineEquipmentLayer(facing, shieldSlot, isSheathed);
-
-          // 1. IF BEHIND BODY: Render Shield FIRST so Player Body is rendered OVER the Shield
-          if (shieldLayerOrder === 'BEHIND_BODY') {
-            renderObsidianShield();
-          }
-
-          // 2. IF FACING LEFT OR UP: Render Sword BEHIND Body
-          if (!isSwordOverBody) {
-            renderSwordSlash();
-          }
-
-          // 3. RENDER SHADOW LINK BODY (Boots, Tunic, Belt, Sheath, Cap, Face)
-          const isHurt = playerHurtRef.current > 0 && Math.floor(playerHurtRef.current / 3) % 2 === 0;
-          const legBob = isMoving ? Math.sin(tick * 0.4) * 2.5 : 0;
-
-          // Dark Boots (#000000)
-          ctx.fillStyle = isHurt ? '#ffffff' : '#000000';
-          ctx.fillRect(px - 7 + legBob, py + 10, 5, 5);
-          ctx.fillRect(px + 2 - legBob, py + 10, 5, 5);
-
-          // Dark Tunic & Belt (#000000 tunic, #DE2626 belt buckle)
-          ctx.fillStyle = isHurt ? '#ffffff' : '#000000';
-          ctx.fillRect(px - 9, py - 10, 18, 20);
-
-          ctx.fillStyle = '#000000';
-          ctx.fillRect(px - 9, py, 18, 4);
-          ctx.fillStyle = '#DE2626'; // Subtle red buckle
-          ctx.fillRect(px - 3, py, 6, 4);
-
-          // Dark Sheath & Sword Hilt on back (ONLY visible when sheathed & sword is NOT active)
-          if (!isSwordActive && isSheathed) {
-            ctx.fillStyle = '#000000';
-            ctx.beginPath();
-            if (facing === 'RIGHT') {
-              ctx.moveTo(px - 4, py - 18);
-              ctx.lineTo(px - 14, py + 4);
-              ctx.lineTo(px - 11, py + 5);
-              ctx.lineTo(px - 1, py - 17);
-            } else {
-              ctx.moveTo(px + 4, py - 18);
-              ctx.lineTo(px + 14, py + 4);
-              ctx.lineTo(px + 11, py + 5);
-              ctx.lineTo(px + 1, py - 17);
-            }
-            ctx.closePath();
-            ctx.fill();
-
-            ctx.strokeStyle = '#DE2626';
-            ctx.lineWidth = 1;
-            ctx.stroke();
-
-            // Sword Hilt Poking Out Above Shoulder
-            ctx.fillStyle = '#ffffff';
-            if (facing === 'RIGHT') {
-              ctx.fillRect(px - 8, py - 22, 6, 3);
-              ctx.fillRect(px - 6, py - 25, 2, 4);
-              ctx.fillStyle = '#DE2626';
-              ctx.fillRect(px - 7, py - 21, 4, 2);
-            } else {
-              ctx.fillRect(px + 2, py - 22, 6, 3);
-              ctx.fillRect(px + 4, py - 25, 2, 4);
-              ctx.fillStyle = '#DE2626';
-              ctx.fillRect(px + 3, py - 21, 4, 2);
-            }
-          }
-
-          // Shadow Cap (#000000 pure black with subtle #DE2626 red fold)
-          ctx.fillStyle = isHurt ? '#ffffff' : '#000000';
-          ctx.fillRect(px - 10, py - 16, 20, 8);
-          ctx.fillStyle = '#DE2626';
-          if (facing === 'LEFT') {
-            ctx.fillRect(px + 2, py - 18, 8, 4);
-          } else if (facing === 'RIGHT') {
-            ctx.fillRect(px - 10, py - 18, 8, 4);
-          } else {
-            ctx.fillRect(px - 4, py - 19, 8, 4);
-          }
-
-          // Dark Face & Crimson Eyes with White Pupil Highlight Speck
-          ctx.fillStyle = '#000000';
-          ctx.fillRect(px - 8, py - 9, 16, 7);
-
-          ctx.fillStyle = '#DE2626';
-          if (facing === 'DOWN') {
-            ctx.fillRect(px - 6, py - 7, 4, 3);
-            ctx.fillRect(px + 2, py - 7, 4, 3);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(px - 5, py - 6, 2, 1);
-            ctx.fillRect(px + 3, py - 6, 2, 1);
-          } else if (facing === 'LEFT') {
-            ctx.fillRect(px - 7, py - 7, 4, 3);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(px - 6, py - 6, 2, 1);
-          } else if (facing === 'RIGHT') {
-            ctx.fillRect(px + 3, py - 7, 4, 3);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(px + 4, py - 6, 2, 1);
-          }
-
-          // 4. IF IN FRONT BODY: Render Shield AFTER Body
-          if (shieldLayerOrder === 'IN_FRONT_BODY') {
-            renderObsidianShield();
-          }
-
-          // 5. IF FACING RIGHT OR DOWN: Render Sword ON TOP / OVER Body
-          if (isSwordOverBody) {
-            renderSwordSlash();
-          }
-
-          // Decrement slash timer
-          if (slashAnimRef.current && slashAnimRef.current.timer > 0) {
-            slashAnimRef.current.timer--;
-          }
-
-          // Spin Attack Animation
-          if (spinAnimRef.current && spinAnimRef.current.timer > 0) {
-            const anim = spinAnimRef.current;
-            const maxT = anim.maxTimer || 18;
-            const progress = 1 - anim.timer / maxT;
-
-            const spinAngle = progress * Math.PI * 4;
-            const bladeLength = 32;
-            const bladeX = px + Math.cos(spinAngle) * bladeLength;
-            const bladeY = py + Math.sin(spinAngle) * bladeLength;
-
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.moveTo(px, py);
-            ctx.lineTo(bladeX, bladeY);
-            ctx.stroke();
-
-            ctx.strokeStyle = '#DE2626';
-            ctx.lineWidth = 6;
-            ctx.beginPath();
-            ctx.arc(px, py, 38 + progress * 16, 0, Math.PI * 2);
-            ctx.stroke();
-
-            spinAnimRef.current.timer--;
-          }
-
-          // Charging Sparks
-          if (isChargingRef.current && !isSlashing && !isSpinning) {
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(px + Math.sin(tick * 0.5) * 14, py + Math.cos(tick * 0.5) * 14, 4, 4);
-            ctx.fillStyle = '#DE2626';
-            ctx.fillRect(px - Math.sin(tick * 0.5) * 14, py - Math.cos(tick * 0.5) * 14, 4, 4);
-          }
-        }
-      });
-
-      // Render Boomerang on top
-      projectilePhysics.boomerangs.forEach(b => {
-        ctx.save();
-        ctx.translate(b.x, b.y);
-        ctx.rotate(b.angle);
-        ctx.fillStyle = '#f59e0b';
-        ctx.beginPath();
-        ctx.arc(0, 0, 8, 0, Math.PI * 1.5);
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#DE2626';
-        ctx.stroke();
-        ctx.restore();
-      });
-
-      // PASS 3 (BG2): PRIORITY OCCLUSION LAYER (Overhead Arches & Lintels render above elevationLayer == 0 actors)
-      if (isShadowCave) {
-        // Overhead Stone Lintel Arch above South Exit Doorway (tile 16, 30 -> 256, 480)
-        ctx.fillStyle = '#3f3f46';
-        ctx.fillRect(256 - 28, 464, 56, 12);
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(256 - 28, 464, 56, 12);
-      } else if (bejsonEngine.currentLevelSlug === 'overworld_grid') {
-        // Overhead Cave Mouth Arch in Sector 0x1B (tile 112, 112 -> 1792, 1792)
-        const caveX = 112 * tileUnitPx;
-        const caveY = 112 * tileUnitPx;
-        ctx.fillStyle = '#3f3f46';
-        ctx.fillRect(caveX - 24, caveY - 18, 48, 12);
-        ctx.strokeStyle = '#f59e0b';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(caveX - 24, caveY - 18, 48, 12);
-      }
 
       ctx.restore(); // END WORLD TRANSFORM
 
-      // =========================================================================
-      // PASS 5 (BG3): OVERLAID CANVAS HUD & SPATIAL COORDINATE TELEMETRY
-      // =========================================================================
-      const cW = canvas.width;
-      const cH = canvas.height;
-      const spatialSnap = spatialWorldEngine.getTelemetrySnapshot(Math.round(px), Math.round(py));
-
-      ctx.fillStyle = 'rgba(9, 9, 11, 0.85)';
-      ctx.fillRect(8, cH - 26, 290, 20);
-      ctx.strokeStyle = '#3f3f46';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(8, cH - 26, 290, 20);
-      ctx.fillStyle = '#34d399';
-      ctx.font = 'bold 9px monospace';
-      if (spatialSnap.domain === 'OVERWORLD') {
-        ctx.fillText(
-          `OVERWORLD SEC ${spatialSnap.sectorHex} (${spatialSnap.sectorCol},${spatialSnap.sectorRow}) · XY(${Math.round(px)},${Math.round(py)})`,
-          14,
-          cH - 13
-        );
-      } else if (spatialSnap.domain === 'UNDERWORLD') {
-        ctx.fillText(
-          `SHADOW CAVE [ST ${spatialSnap.supertileHex} · Q:${spatialSnap.quadrantLabel}] · XY(${Math.round(px)},${Math.round(py)})`,
-          14,
-          cH - 13
-        );
-      } else {
-        ctx.fillText(`DEBUG DOMAIN · XY(${Math.round(px)},${Math.round(py)})`, 14, cH - 13);
-      }
-
-      ctx.fillStyle = 'rgba(9, 9, 11, 0.88)';
-      ctx.fillRect(0, 0, cW, 38);
-      ctx.strokeStyle = '#27272a';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(0, 0, cW, 38);
-
-      // 1. Active Y-Item Box
-      const activeItem = shadowEngine.getActiveYItem();
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(8, 4, 30, 30);
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(8, 4, 30, 30);
-
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '16px monospace';
-      ctx.fillText(activeItem?.icon || '🪃', 13, 25);
-
-      // 2. Magic Meter
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(44, 4, 8, 30);
-      ctx.strokeStyle = '#10b981';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(44, 4, 8, 30);
-
-      const magicFillRatio = bejsonEngine.magicPoints / bejsonEngine.maxMagicPoints;
-      const fillH = Math.max(0, Math.floor(28 * magicFillRatio));
-      ctx.fillStyle = '#10b981';
-      ctx.fillRect(45, 33 - fillH, 6, fillH);
-
-      // 3. Numbers & Counters
-      ctx.font = '9px Press Start 2P, monospace';
-
-      // Rupees
-      ctx.fillStyle = '#10b981';
-      ctx.fillText(`💎${shadowEngine.rupees}`, 58, 16);
-
-      // Bombs
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillText(`💣${shadowEngine.bombs}`, 125, 16);
-
-      // Arrows
-      ctx.fillStyle = '#f59e0b';
-      ctx.fillText(`🏹${shadowEngine.arrows}`, 58, 30);
-
-      // Keys
-      ctx.fillStyle = '#eab308';
-      ctx.fillText(`🔑${shadowEngine.smallKeys}`, 125, 30);
-
-      // 4. Life Hearts Header & Containers
-      ctx.fillStyle = '#DE2626';
-      ctx.font = '9px Press Start 2P, monospace';
-      ctx.fillText('-LIFE-', cW - 160, 14);
-
-      const maxHp = bejsonEngine.playerMaxHp;
-      const currentHp = bejsonEngine.playerHp;
-      const totalHearts = Math.ceil(maxHp / 20);
-      const fullHearts = Math.floor(currentHp / 20);
-      const hasHalfHeart = currentHp % 20 >= 10;
-
-      const heartStartX = cW - 160;
-      const heartStartY = 20;
-
-      for (let i = 0; i < totalHearts; i++) {
-        const hX = heartStartX + (i % 8) * 18;
-        const hY = heartStartY + Math.floor(i / 8) * 12;
-
-        if (i < fullHearts) {
-          ctx.fillStyle = '#DE2626';
-          ctx.beginPath();
-          ctx.arc(hX + 3, hY + 3, 3, 0, Math.PI * 2);
-          ctx.arc(hX + 9, hY + 3, 3, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo(hX, hY + 4);
-          ctx.lineTo(hX + 6, hY + 11);
-          ctx.lineTo(hX + 12, hY + 4);
-          ctx.fill();
-        } else if (i === fullHearts && hasHalfHeart) {
-          ctx.fillStyle = '#f87171';
-          ctx.fillRect(hX + 2, hY + 2, 8, 8);
-        } else {
-          ctx.fillStyle = '#27272a';
-          ctx.fillRect(hX + 2, hY + 2, 8, 8);
-        }
-      }
-
-      // Render Game Over Overlay when HP reaches 0
-      if (bejsonEngine.isGameOver) {
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = '#DE2626';
-        ctx.font = 'bold 24px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText('GAME OVER', canvas.width / 2, canvas.height / 2 - 14);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '12px monospace';
-        ctx.fillText('PRESS START OR SELECT -> FULL HEAL TO RESPAWN', canvas.width / 2, canvas.height / 2 + 16);
-        ctx.textAlign = 'left';
-      }
-
-      // Render Screen Effects (Flash, Fade, Letterboxing overlays)
-      screenEffects.renderCanvasOverlay(ctx, canvas.width, canvas.height);
+      // PASS 4 & 5: Dynamic darkness, Blood-Moon atmosphere, BG3 Canvas HUD, PPU & Screen Effects
+      renderHudAndAtmospherePasses({
+        ctx,
+        canvasW: canvas.width,
+        canvasH: canvas.height,
+        px,
+        py,
+        camX,
+        camY,
+        zoomScale,
+        tileUnitPx,
+        tick,
+        isShadowCave,
+        isGanonsTower,
+        isGothicInterior,
+        shadowCaveWorldObjs,
+        ganonsTowerWorldObjs,
+        lastOverworldSectorRef,
+        sectorBannerRef
+      });
 
       animId = requestAnimationFrame(gameLoop);
     };
@@ -1847,12 +1523,14 @@ export const GameViewport: React.FC<Props> = ({
     return () => {
       cancelAnimationFrame(animId);
     };
-  }, [syncEnemiesForLevel, onTriggerDialogue, executeWhirlingBlade, handleItemPickup]);
+  }, [syncEnemiesForLevel, onTriggerDialogue, executeSwordSlash, executeWhirlingBlade, handleItemPickup, buildCutsceneBridge, pushCombatPopup]);
+
+  const hasDialogOpen = Boolean(schemaDialog || activeDialogue);
 
   return (
     <div className="relative w-full h-full bg-zinc-950 flex flex-col items-center justify-center p-2 overflow-y-auto">
       {/* HTML5 Pixel Canvas with Overlaid HUD - Maximized Viewport */}
-      <div className="relative border-4 border-zinc-800 rounded-lg overflow-hidden shadow-[0_0_30px_rgba(222,38,38,0.4)] bg-black w-full max-w-xl aspect-square flex items-center justify-center max-h-[62vh]">
+      <div className="relative border-4 border-zinc-800 rounded-lg overflow-hidden shadow-[0_0_30px_rgba(222,38,38,0.4)] bg-black w-full max-w-[min(100%,62vh,36rem)] aspect-square flex items-center justify-center max-h-[62vh]">
         <canvas
           ref={canvasRef}
           width={448}
@@ -1872,25 +1550,69 @@ export const GameViewport: React.FC<Props> = ({
             DEBUG DOMAIN
           </div>
         )}
+
+        {/* Cutscene Fast-Forward (1x/2x/4x) & Skip Controls */}
+        {activeCutsceneSkip?.skippable && (
+          <div className="absolute top-2 right-2 z-30 flex items-center gap-1">
+            <button
+              onClick={() => {
+                const next = bejsonEngine.cutsceneVM.cyclePlaybackSpeed();
+                setCutsceneSpeed(next);
+                soundEngine.playTextBeepSFX();
+              }}
+              className="px-2 py-1 bg-black/90 hover:bg-zinc-800 text-white text-[9px] font-mono font-bold uppercase border border-white/40 rounded cursor-pointer transition-colors"
+              title="Fast-Forward Cutscene Speed"
+            >
+              {cutsceneSpeed}x ⏩
+            </button>
+            <button
+              onClick={() => {
+                bejsonEngine.cutsceneVM.skipActiveCutscene(
+                  bejsonEngine.worldState,
+                  bejsonEngine.dialogEngine,
+                  buildCutsceneBridge()
+                );
+                soundEngine.playChimeSFX();
+              }}
+              className="px-2 py-1 bg-black/90 hover:bg-[#DE2626] text-white text-[9px] font-mono font-bold uppercase border border-[#DE2626] rounded cursor-pointer transition-colors"
+            >
+              SKIP ⏭
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Retro Gamepad Deck directly below Canvas with 360° Analog Joystick & Shadow Engine Controls */}
-      <GamepadDeck
-        onJoystickMove={handleJoystickMove}
-        onButtonPressA={executeInteract}
-        onButtonPressB={executeSwordSlash}
-        onButtonDownB={() => {
-          keysRef.current['b'] = true;
-          executeSwordSlash();
-        }}
-        onButtonUpB={() => {
-          keysRef.current['b'] = false;
-        }}
-        onButtonPressY={executeYItem}
-        onButtonPressX={onOpenWorldMap}
-        onStartPress={onOpenInventory}
-        onSelectPress={onOpenSettings}
-      />
+      {/* Retro Gamepad Deck + Input-Overlaying Dialogue Box (Matched Width to Canvas, Centered!) */}
+      <div className="relative w-full max-w-[min(100%,62vh,36rem)] mx-auto">
+        <GamepadDeck
+          onJoystickMove={handleJoystickMove}
+          onButtonPressA={executeInteract}
+          onButtonPressB={() => executeSwordSlash('NORMAL')}
+          onButtonDownB={() => {
+            keysRef.current['b'] = true;
+            executeSwordSlash('NORMAL');
+          }}
+          onButtonUpB={() => {
+            keysRef.current['b'] = false;
+          }}
+          onButtonPressY={executeYItem}
+          onButtonPressX={onOpenWorldMap}
+          onStartPress={onOpenInventory}
+          onSelectPress={onOpenSettings}
+        />
+
+        {hasDialogOpen && (
+          <div className="absolute inset-x-0 top-2 bottom-1 z-40">
+            <DialogueOverlay
+              event={activeDialogue}
+              dialogSnapshot={schemaDialog}
+              onAdvanceDialog={onAdvanceDialog}
+              onSelectChoice={onSelectChoice}
+              onClose={() => onCloseDialogue?.()}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 };
