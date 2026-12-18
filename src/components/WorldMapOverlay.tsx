@@ -17,9 +17,10 @@ interface Props {
   isOpen: boolean;
   onClose: () => void;
   isDebugMode?: boolean;
+  onWarpToDebug?: () => void;
 }
 
-export const WorldMapOverlay: React.FC<Props> = ({ isOpen, onClose, isDebugMode = false }) => {
+export const WorldMapOverlay: React.FC<Props> = ({ isOpen, onClose, isDebugMode = false, onWarpToDebug }) => {
   const isCurrentlyOverworld = bejsonEngine.isOverworldLevel(bejsonEngine.currentLevelSlug);
   const [viewMode, setViewMode] = useState<'OVERWORLD' | 'UNDERWORLD'>(
     isCurrentlyOverworld ? 'OVERWORLD' : 'UNDERWORLD'
@@ -121,6 +122,8 @@ export const WorldMapOverlay: React.FC<Props> = ({ isOpen, onClose, isDebugMode 
     }
 
     soundEngine.playChimeSFX();
+    bejsonEngine.dialogEngine.close();
+    bejsonEngine.cutsceneVM.resetSession();
     bejsonEngine.currentLevelSlug = viewedOverworldSlug;
     bejsonEngine.playerX = targetC * 16 + 8;
     bejsonEngine.playerY = targetR * 16 + 8;
@@ -444,7 +447,29 @@ export const WorldMapOverlay: React.FC<Props> = ({ isOpen, onClose, isDebugMode 
               <>
                 <button
                   onClick={() => {
+                    if (onWarpToDebug) {
+                      onWarpToDebug();
+                      return;
+                    }
                     soundEngine.playChimeSFX();
+                    bejsonEngine.dialogEngine.close();
+                    bejsonEngine.cutsceneVM.resetSession();
+                    bejsonEngine.currentLevelSlug = 'debug_chamber';
+                    bejsonEngine.playerX = 512;
+                    bejsonEngine.playerY = 512;
+                    spatialWorldEngine.activeDomain = 'DEBUG';
+                    bejsonEngine.cutsceneVM.notifyLevelChanged('debug_chamber');
+                    onClose();
+                  }}
+                  className="px-3 py-1.5 bg-[#DE2626] hover:bg-red-700 border border-[#DE2626] text-white rounded font-bold text-[9px] cursor-pointer transition-colors"
+                >
+                  WARP: DEBUG AREA
+                </button>
+                <button
+                  onClick={() => {
+                    soundEngine.playChimeSFX();
+                    bejsonEngine.dialogEngine.close();
+                    bejsonEngine.cutsceneVM.resetSession();
                     bejsonEngine.currentLevelSlug = 'ganons_tower';
                     bejsonEngine.playerX = 256;
                     bejsonEngine.playerY = 448;
@@ -459,6 +484,8 @@ export const WorldMapOverlay: React.FC<Props> = ({ isOpen, onClose, isDebugMode 
                 <button
                   onClick={() => {
                     soundEngine.playChimeSFX();
+                    bejsonEngine.dialogEngine.close();
+                    bejsonEngine.cutsceneVM.resetSession();
                     bejsonEngine.currentLevelSlug = 'shadow_cave';
                     bejsonEngine.playerX = 256;
                     bejsonEngine.playerY = 256;

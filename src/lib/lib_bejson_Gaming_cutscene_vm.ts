@@ -43,7 +43,7 @@ export interface ConditionalTriggerDef {
   priority: number;
   bounds: TriggerBounds | null;
   condition: ConditionAST | null;
-  actionType: 'RUN_CUTSCENE' | 'OPEN_DIALOG' | 'MUTATE_STATE' | 'WARP_LEVEL';
+  actionType: 'RUN_CUTSCENE' | 'OPEN_DIALOG' | 'MUTATE_STATE' | 'WARP_LEVEL' | 'TRIGGER_VFX' | 'CLEAR_VFX';
   targetSlug: string;
   onceFlagKey: string | null;
   cooldownFrames: number;
@@ -212,6 +212,8 @@ export interface CutsceneRuntimeBridge {
   triggerFlash: (colorHex: string, alpha: number, durationSec: number) => void;
   unlockItem?: (itemSlug: string) => void;
   warpLevel?: (levelSlug: string, spawnX: number, spawnY: number) => void;
+  triggerVfx?: (vfxSlug: string, durationSec?: number) => void;
+  clearVfx?: () => void;
 }
 
 export class CutsceneDirectorVM {
@@ -673,6 +675,12 @@ export class CutsceneDirectorVM {
     } else if (trg.actionType === 'OPEN_DIALOG') {
       if (trg.onceFlagKey) worldState.setFlag(trg.onceFlagKey, true);
       dialogEngine.openDialog(trg.targetSlug, worldState, ctx);
+    } else if (trg.actionType === 'TRIGGER_VFX') {
+      if (trg.onceFlagKey) worldState.setFlag(trg.onceFlagKey, true);
+      bridge.triggerVfx?.(trg.targetSlug);
+    } else if (trg.actionType === 'CLEAR_VFX') {
+      if (trg.onceFlagKey) worldState.setFlag(trg.onceFlagKey, true);
+      bridge.clearVfx?.();
     } else {
       console.warn(`[${E_GAMING_TRIGGER_INVALID}] Unsupported trigger action '${trg.actionType}'`);
     }
@@ -1375,6 +1383,18 @@ export class CutsceneDirectorVM {
         if (bridge.warpLevel && cmd.level_slug) {
           bridge.warpLevel(String(cmd.level_slug), Number(cmd.spawn_x || 256), Number(cmd.spawn_y || 256));
         }
+        return false;
+
+      case 'VFX_PLAY':
+      case 'TRIGGER_VFX': {
+        const slug = String(cmd.vfx_slug || cmd.slug || '');
+        const dur = cmd.duration_sec !== undefined ? Number(cmd.duration_sec) : undefined;
+        if (slug) bridge.triggerVfx?.(slug, dur);
+        return false;
+      }
+
+      case 'CLEAR_VFX':
+        bridge.clearVfx?.();
         return false;
 
       default:

@@ -89,6 +89,16 @@ export class BejsonDialogEngine {
 
   enterNode(node, worldState, ctx) {
     this.activeNode = node;
+    if (node.on_enter_vfx) {
+      worldState.applyEffect(
+        {
+          op: 'TRIGGER_VFX',
+          vfx_slug: node.on_enter_vfx,
+          duration_sec: node.on_enter_vfx_duration_sec
+        },
+        ctx
+      );
+    }
     if (node.on_enter_effects && node.on_enter_effects.length > 0) {
       worldState.applyEffects(node.on_enter_effects, ctx);
     }

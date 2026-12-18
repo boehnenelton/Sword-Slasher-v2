@@ -137,8 +137,8 @@
       25,
       0,
       0,
-      "#DE2626",
-      "A dark sword forged in Ganon's flame with crimson slash energy.",
+      "#6366f1",
+      "A dark broadsword forged in Ganon's flame with shadow-indigo edge.",
       "2026-10-25T21:04:00Z"
     ],
     [
@@ -217,8 +217,8 @@
       40,
       0,
       0,
-      "#DE2626",
-      "Tier 3 heavy obsidian greatsword with crimson edge.",
+      "#f97316",
+      "Tier 3 heavy obsidian greatsword with volcanic ember fuller.",
       "2026-11-30T18:00:00Z"
     ],
     [
@@ -233,8 +233,8 @@
       60,
       0,
       0,
-      "#7C3AED",
-      "Tier 4 legendary dark sovereign greatsword.",
+      "#DE2626",
+      "Tier 4 legendary red jagged doomblade torn from Ganon's malice.",
       "2026-11-30T18:00:00Z"
     ],
     [
@@ -330,7 +330,7 @@
       0,
       0,
       "#52525b",
-      "Basic starting dark buckler with 60% block absorption.",
+      "Tier 1 iron-rimmed dark buckler with 60% block absorption.",
       "2026-12-08T08:10:00Z"
     ],
     [
@@ -346,7 +346,7 @@
       0,
       0,
       "#2563eb",
-      "High-coverage royal kite shield with 90% block absorption and knockback resistance.",
+      "Tier 2 royal cobalt kite shield with 90% block absorption.",
       "2026-12-08T08:10:00Z"
     ],
     [
@@ -361,9 +361,25 @@
       0,
       0,
       0,
-      "#DE2626",
-      "Forged obsidian shield granting full 100% block absorption on perfect timing.",
+      "#9333ea",
+      "Tier 3 spiked obsidian tower shield granting 100% absorption.",
       "2026-12-08T08:10:00Z"
+    ],
+    [
+      "b1050001-0001-4b00-8000-000000000012",
+      "ItemDefinition",
+      "SHIELD",
+      "SHIELD",
+      "SLOT_SHIELD",
+      "LEGENDARY",
+      "malice_aegis_shield",
+      "Malice Sovereign Aegis",
+      0,
+      0,
+      0,
+      "#DE2626",
+      "Tier 4 horned crimson sovereign shield granting 100% block and maximum knockback ward.",
+      "2026-12-18T05:10:00Z"
     ]
   ]
 }

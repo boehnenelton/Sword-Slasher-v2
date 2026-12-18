@@ -13,6 +13,7 @@ import { BejsonDialogEngine } from '../lib/lib_bejson_Gaming_dialog_engine';
 import { CutsceneDirectorVM } from '../lib/lib_bejson_Gaming_cutscene_vm';
 import { combatEngine } from '../lib/lib_bejson_Gaming_combat_engine';
 import { shadowEngine } from '../lib/lib_bejson_Gaming_shadow_engine';
+import { vfxEngine } from '../lib/lib_bejson_Gaming_vfx_library';
 
 export interface GameEventData {
   uuid: string;
@@ -134,6 +135,7 @@ export class Bejson105Engine {
       { key: 'sprites', url: '/data/sprites/sprites_manifest.105a.bejson' },
       { key: 'tiles', url: '/data/tiles/tiles_manifest.105a.bejson' },
       { key: 'audio', url: '/data/audio/audio_manifest.105a.bejson' },
+      { key: 'vfx_presets', url: '/data/vfx/vfx_presets.105a.bejson' },
       { key: 'runtime_physics', url: '/data/runtime_physics/physics_world.105.bejson' },
       { key: 'runtime_assets', url: '/data/runtime_assets/asset_cache.105a.bejson' },
       { key: 'runtime_events', url: '/data/runtime_events/event_bus_log.105.bejson' },
@@ -167,6 +169,7 @@ export class Bejson105Engine {
       bejsonGaming.getDocument('cutscenes'),
       bejsonGaming.getDocument('triggers')
     );
+    vfxEngine.loadFromDocument(bejsonGaming.getDocument('vfx_presets'));
 
     // Initialize BEJSON-Driven Combat Engine (Swords, Tunics, Shields, Actor Stats & Rules)
     combatEngine.loadFromDocuments(

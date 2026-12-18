@@ -560,6 +560,48 @@
       "2026-12-04T18:20:00Z"
     ],
     [
+      "c1050001-0001-4c00-8000-000000000012",
+      "WorldObject",
+      "CONTAINER_CHEST",
+      "fa8b5962-afc8-439c-966a-470241c6d3f1",
+      "f8812345-6789-4abc-8def-012345678903",
+      "chest_upgrade_sword",
+      "Sword Upgrade Chest",
+      17,
+      17,
+      true,
+      null,
+      "2026-12-18T05:10:00Z"
+    ],
+    [
+      "c1050001-0001-4c00-8000-000000000013",
+      "WorldObject",
+      "CONTAINER_CHEST",
+      "fa8b5962-afc8-439c-966a-470241c6d3f1",
+      "f8812345-6789-4abc-8def-012345678903",
+      "chest_upgrade_armor",
+      "Armor Upgrade Chest",
+      20,
+      17,
+      true,
+      null,
+      "2026-12-18T05:10:00Z"
+    ],
+    [
+      "c1050001-0001-4c00-8000-000000000014",
+      "WorldObject",
+      "CONTAINER_CHEST",
+      "fa8b5962-afc8-439c-966a-470241c6d3f1",
+      "f8812345-6789-4abc-8def-012345678903",
+      "chest_upgrade_shield",
+      "Shield Upgrade Chest",
+      23,
+      17,
+      true,
+      null,
+      "2026-12-18T05:10:00Z"
+    ],
+    [
       "9b105002-0001-4b00-8000-000000000001",
       "WorldObject",
       "STATIC_OBSTACLE",

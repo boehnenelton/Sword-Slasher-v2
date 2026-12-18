@@ -323,6 +323,14 @@ export class WorldStateManager {
       case 'RESET_DEBUG_TRIALS':
         if (this.callbacks.onResetDebugTrials) this.callbacks.onResetDebugTrials();
         break;
+      case 'TRIGGER_VFX':
+        if (effect.vfx_slug && this.callbacks.onTriggerVfx) {
+          this.callbacks.onTriggerVfx(effect.vfx_slug, effect.duration_sec);
+        }
+        break;
+      case 'CLEAR_VFX':
+        if (this.callbacks.onClearVfx) this.callbacks.onClearVfx();
+        break;
     }
     if (ctx) {
       this.reconcileQuests(ctx);

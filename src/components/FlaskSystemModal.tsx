@@ -243,6 +243,7 @@ Ask me any technical question, optimization request, or schema design advice!`,
     { name: 'sprites_manifest.105a.bejson', relPath: 'sprites/sprites_manifest.105a.bejson', category: 'Sprite Asset Manifest', path: '/data/sprites/sprites_manifest.105a.bejson' },
     { name: 'tiles_manifest.105a.bejson', relPath: 'tiles/tiles_manifest.105a.bejson', category: 'Tile Matrix Palette', path: '/data/tiles/tiles_manifest.105a.bejson' },
     { name: 'triggers.105a.bejson', relPath: 'triggers/triggers.105a.bejson', category: 'Area & Story Triggers', path: '/data/triggers/triggers.105a.bejson' },
+    { name: 'vfx_presets.105a.bejson', relPath: 'vfx/vfx_presets.105a.bejson', category: 'Weather & Cinematic VFX Presets', path: '/data/vfx/vfx_presets.105a.bejson' },
     { name: 'world_state.105a.bejson', relPath: 'world_state/world_state.105a.bejson', category: 'Global World State Flags', path: '/data/world_state/world_state.105a.bejson' },
   ];
 

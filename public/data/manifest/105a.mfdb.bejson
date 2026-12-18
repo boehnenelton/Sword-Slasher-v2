@@ -423,6 +423,18 @@
       "105a",
       true,
       "2026-12-11T19:40:00Z"
+    ],
+    [
+      "e1050002-0001-4e00-8000-00000000000c",
+      "MfdbManifest",
+      "ASSET",
+      "vfx_presets",
+      "data/vfx/",
+      "../vfx/vfx_presets.105a.bejson",
+      38,
+      "105a",
+      true,
+      "2026-12-18T11:30:00Z"
     ]
   ]
 }

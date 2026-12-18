@@ -53,6 +53,9 @@ export interface DestructibleProp {
   destroyed: boolean;
   opened?: boolean;
   openAnimTimer?: number;
+  cooldownTimer?: number;
+  upgradeKind?: 'SWORD' | 'ARMOR' | 'SHIELD';
+  upgradeTier?: number;
   worldFlag?: string;
   icon?: string;
   title?: string;
@@ -85,6 +88,7 @@ export interface SlashAnimState {
   reachPx: number;
   colorHex: string;
   chargeMode: ChargeAttackMode;
+  swordTier?: number;
 }
 
 export interface SpinAnimState {
@@ -94,6 +98,7 @@ export interface SpinAnimState {
   maxTimer: number;
   reachPx: number;
   colorHex: string;
+  swordTier?: number;
 }
 
 export interface SectorBannerState {

@@ -15,6 +15,7 @@ import { soundEngine } from '../engine/soundEngine';
 import { physicsEngine, KnockbackState } from '../engine/physicsEngine';
 import { screenEffects } from '../lib/lib_bejson_Gaming_screen_effects';
 import { spatialWorldEngine } from '../lib/lib_bejson_Gaming_spatial_world_engine';
+import { vfxEngine } from '../lib/lib_bejson_Gaming_vfx_library';
 import { CutsceneRuntimeBridge } from '../lib/lib_bejson_Gaming_cutscene_vm';
 import { ActiveDialogSnapshot } from '../lib/lib_bejson_Gaming_dialog_engine';
 import { combatEngine, CombatAffinity, ChargeAttackMode } from '../lib/lib_bejson_Gaming_combat_engine';
@@ -40,6 +41,7 @@ interface Props {
   onOpenSettings: () => void;
   onOpenWorldMap: () => void;
   isDebugMode?: boolean;
+  isModalOpen?: boolean;
   debugResetNonce?: number;
   activeDialogue?: GameEventData | null;
   schemaDialog?: ActiveDialogSnapshot | null;
@@ -55,6 +57,7 @@ export const GameViewport: React.FC<Props> = ({
   onOpenSettings,
   onOpenWorldMap,
   isDebugMode = false,
+  isModalOpen = false,
   debugResetNonce = 0,
   activeDialogue = null,
   schemaDialog = null,
@@ -65,6 +68,19 @@ export const GameViewport: React.FC<Props> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const keysRef = useRef<{ [key: string]: boolean }>({});
   const joystickVectorRef = useRef({ x: 0, y: 0 });
+  const isModalOpenRef = useRef<boolean>(isModalOpen);
+
+  useEffect(() => {
+    isModalOpenRef.current = isModalOpen;
+    if (isModalOpen) {
+      keysRef.current = {};
+      joystickVectorRef.current = { x: 0, y: 0 };
+      isShieldBlockingRef.current = false;
+      isChargingRef.current = false;
+      bHeldTimeRef.current = 0;
+      perfectBlockTimerRef.current = 0;
+    }
+  }, [isModalOpen]);
 
   // Player Knockback Vector & Invincibility State
   const playerKnockbackRef = useRef<KnockbackState>({ vx: 0, vy: 0 });
@@ -129,6 +145,8 @@ export const GameViewport: React.FC<Props> = ({
       else if (sfxName === 'heartbeat') soundEngine.playHeartbeatSFX();
       else if (sfxName === 'torch_ignite') soundEngine.playTorchIgniteSFX();
       else if (sfxName === 'illusion_shatter') soundEngine.playIllusionShatterSFX();
+      else if (sfxName === 'thunder') soundEngine.playThunderCrackSFX();
+      else if (sfxName === 'shockwave') soundEngine.playShockwavePulseSFX();
       else if (sfxName === 'hit') soundEngine.playHitSFX();
       else if (sfxName === 'rupee') soundEngine.playRupeePickupSFX();
       else if (sfxName === 'heart') soundEngine.playHeartPickupSFX();
@@ -145,6 +163,12 @@ export const GameViewport: React.FC<Props> = ({
       bejsonEngine.playerX = spawnX;
       bejsonEngine.playerY = spawnY;
       bejsonEngine.cutsceneVM.notifyLevelChanged(levelSlug);
+    },
+    triggerVfx: (vfxSlug, durationSec) => {
+      vfxEngine.playPreset(vfxSlug, durationSec);
+    },
+    clearVfx: () => {
+      vfxEngine.clearAll();
     }
   }), []);
 
@@ -196,33 +220,82 @@ export const GameViewport: React.FC<Props> = ({
   }, []);
 
   const openChestProp = useCallback((prop: DestructibleProp): DestructibleProp => {
-    if (prop.opened) return prop;
+    if (prop.opened || (prop.cooldownTimer && prop.cooldownTimer > 0)) return prop;
     soundEngine.playChimeSFX();
     screenEffects.triggerFlash('#FFFFFF', 0.35, 0.22);
 
     let unlockedLabel = prop.title || 'TREASURE';
     let subtitle = 'EQUIPPED TO [Y] SLOT · PRESS [Y] TO USE';
+    let stayReopenable = false;
+    let grantedTier = prop.upgradeTier;
+    let nextTitle = prop.title;
 
-    const tunicChestMap: Record<string, string> = {
-      chest_tunic_t1: 'shadow_tunic',
-      chest_tunic_t2: 'cobalt_mail_tunic',
-      chest_tunic_t3: 'crimson_blood_mail',
-      chest_tunic_t4: 'void_sovereign_mail'
-    };
+    if (prop.upgradeKind) {
+      if (prop.upgradeKind === 'SWORD') {
+        const all = combatEngine.getAllSwords();
+        const nextSpec = all.find(s => !shadowEngine.isSwordUnlocked(s.slug));
+        if (nextSpec) {
+          shadowEngine.unlockSword(nextSpec.slug, true);
+          grantedTier = nextSpec.sortOrder;
+          unlockedLabel = `${nextSpec.displayName.toUpperCase()} (T${nextSpec.sortOrder}/4)`;
+          const hasMore = all.some(s => !shadowEngine.isSwordUnlocked(s.slug));
+          stayReopenable = hasMore;
+          subtitle = hasMore
+            ? `+${nextSpec.attackBonus} ATK · OPEN AGAIN FOR NEXT TIER`
+            : `+${nextSpec.attackBonus} ATK · MAX JAGGED CRIMSON BLADE!`;
+          nextTitle = 'SWORD UPGRADE';
+        }
+      } else if (prop.upgradeKind === 'ARMOR') {
+        const all = combatEngine.getAllTunics();
+        const nextSpec = all.find(t => !shadowEngine.isTunicUnlocked(t.slug));
+        if (nextSpec) {
+          shadowEngine.unlockTunic(nextSpec.slug, true);
+          grantedTier = nextSpec.sortOrder;
+          unlockedLabel = `${nextSpec.displayName.toUpperCase()} (T${nextSpec.sortOrder}/4)`;
+          const hasMore = all.some(t => !shadowEngine.isTunicUnlocked(t.slug));
+          stayReopenable = hasMore;
+          subtitle = hasMore
+            ? `+${nextSpec.defenseBonus} DEF · OPEN AGAIN FOR NEXT TIER`
+            : `+${nextSpec.defenseBonus} DEF · MAX SOVEREIGN ARMOR!`;
+          nextTitle = 'ARMOR UPGRADE';
+        }
+      } else if (prop.upgradeKind === 'SHIELD') {
+        const all = combatEngine.getAllShields();
+        const nextSpec = all.find(sh => !shadowEngine.isShieldUnlocked(sh.slug));
+        if (nextSpec) {
+          shadowEngine.unlockShield(nextSpec.slug, true);
+          grantedTier = nextSpec.sortOrder;
+          unlockedLabel = `${nextSpec.displayName.toUpperCase()} (T${nextSpec.sortOrder}/4)`;
+          const hasMore = all.some(sh => !shadowEngine.isShieldUnlocked(sh.slug));
+          stayReopenable = hasMore;
+          subtitle = hasMore
+            ? `${Math.round(nextSpec.blockAbsorptionPct * 100)}% BLK · OPEN AGAIN FOR NEXT TIER`
+            : `${Math.round(nextSpec.blockAbsorptionPct * 100)}% BLK · MAX MALICE AEGIS!`;
+          nextTitle = 'SHIELD UPGRADE';
+        }
+      }
+    } else {
+      const tunicChestMap: Record<string, string> = {
+        chest_tunic_t1: 'shadow_tunic',
+        chest_tunic_t2: 'cobalt_mail_tunic',
+        chest_tunic_t3: 'crimson_blood_mail',
+        chest_tunic_t4: 'void_sovereign_mail'
+      };
 
-    if (prop.itemId && (prop.itemId === 'shadow_boomerang' || prop.itemId === 'shadow_crossbow' || prop.itemId === 'dark_bow')) {
-      const item = shadowEngine.unlockYItem(prop.itemId, true);
-      if (item) unlockedLabel = item.name.toUpperCase();
-    } else if (prop.itemId && tunicChestMap[prop.itemId]) {
-      const tunicSlug = tunicChestMap[prop.itemId];
-      shadowEngine.unlockTunic(tunicSlug, true);
-      const spec = combatEngine.getTunicSpec(tunicSlug);
-      unlockedLabel = (spec?.displayName || tunicSlug).toUpperCase();
-      subtitle = `+${spec?.defenseBonus ?? 0} DEF · EQUIPPED IN PACK -> GEAR`;
-    } else if (prop.itemId === 'chest_debug_weapons') {
-      shadowEngine.unlockAllCombatGear();
-      unlockedLabel = 'FULL COMBAT ARSENAL';
-      subtitle = 'ALL 4 SWORDS, 4 TUNICS & 3 SHIELDS UNLOCKED IN GEAR';
+      if (prop.itemId && (prop.itemId === 'shadow_boomerang' || prop.itemId === 'shadow_crossbow' || prop.itemId === 'dark_bow')) {
+        const item = shadowEngine.unlockYItem(prop.itemId, true);
+        if (item) unlockedLabel = item.name.toUpperCase();
+      } else if (prop.itemId && tunicChestMap[prop.itemId]) {
+        const tunicSlug = tunicChestMap[prop.itemId];
+        shadowEngine.unlockTunic(tunicSlug, true);
+        const spec = combatEngine.getTunicSpec(tunicSlug);
+        unlockedLabel = (spec?.displayName || tunicSlug).toUpperCase();
+        subtitle = `+${spec?.defenseBonus ?? 0} DEF · EQUIPPED IN PACK -> GEAR`;
+      } else if (prop.itemId === 'chest_debug_weapons') {
+        shadowEngine.unlockAllCombatGear();
+        unlockedLabel = 'FULL COMBAT ARSENAL';
+        subtitle = 'ALL 4 SWORDS, 4 ARMORS & 4 SHIELDS UNLOCKED IN GEAR';
+      }
     }
 
     if (prop.worldFlag) {
@@ -237,7 +310,14 @@ export const GameViewport: React.FC<Props> = ({
       maxTimer: 85
     };
 
-    return { ...prop, opened: true, openAnimTimer: 55 };
+    return {
+      ...prop,
+      opened: !stayReopenable,
+      openAnimTimer: 55,
+      cooldownTimer: 32,
+      upgradeTier: grantedTier,
+      title: nextTitle
+    };
   }, []);
 
   const syncPropsForLevel = useCallback((levelSlug: string) => {
@@ -293,10 +373,58 @@ export const GameViewport: React.FC<Props> = ({
             y: (obj.tileY || 6) * 16,
             type: 'chest',
             destroyed: false,
-            opened: shadowEngine.isSwordUnlocked('ganon_doom_blade'),
+            opened: shadowEngine.isSwordUnlocked('ganon_doom_blade') && shadowEngine.isShieldUnlocked('malice_aegis_shield'),
             itemId: 'chest_debug_weapons',
             icon: '⚔️',
             title: 'ARSENAL CHEST'
+          });
+        } else if (oSlug === 'chest_upgrade_sword') {
+          const allSwords = combatEngine.getAllSwords();
+          const hasLocked = allSwords.some(s => !shadowEngine.isSwordUnlocked(s.slug));
+          const curTier = combatEngine.getSwordSpec(shadowEngine.equippedSwordSlug)?.sortOrder ?? 1;
+          loadedProps.push({
+            id: oSlug,
+            x: (obj.tileX || 17) * 16,
+            y: (obj.tileY || 17) * 16,
+            type: 'chest',
+            destroyed: false,
+            opened: !hasLocked,
+            upgradeKind: 'SWORD',
+            upgradeTier: curTier,
+            icon: '⚔️',
+            title: 'SWORD UPGRADE'
+          });
+        } else if (oSlug === 'chest_upgrade_armor') {
+          const allTunics = combatEngine.getAllTunics();
+          const hasLocked = allTunics.some(t => !shadowEngine.isTunicUnlocked(t.slug));
+          const curTier = combatEngine.getTunicSpec(shadowEngine.equippedTunicSlug)?.sortOrder ?? 1;
+          loadedProps.push({
+            id: oSlug,
+            x: (obj.tileX || 20) * 16,
+            y: (obj.tileY || 17) * 16,
+            type: 'chest',
+            destroyed: false,
+            opened: !hasLocked,
+            upgradeKind: 'ARMOR',
+            upgradeTier: curTier,
+            icon: '🛡️',
+            title: 'ARMOR UPGRADE'
+          });
+        } else if (oSlug === 'chest_upgrade_shield') {
+          const allShields = combatEngine.getAllShields();
+          const hasLocked = allShields.some(sh => !shadowEngine.isShieldUnlocked(sh.slug));
+          const curTier = combatEngine.getShieldSpec(shadowEngine.equippedShieldSlug)?.sortOrder ?? 1;
+          loadedProps.push({
+            id: oSlug,
+            x: (obj.tileX || 23) * 16,
+            y: (obj.tileY || 17) * 16,
+            type: 'chest',
+            destroyed: false,
+            opened: !hasLocked,
+            upgradeKind: 'SHIELD',
+            upgradeTier: curTier,
+            icon: '🔰',
+            title: 'SHIELD UPGRADE'
           });
         } else if (oSlug.startsWith('chest_tunic_')) {
           loadedProps.push({
@@ -382,8 +510,9 @@ export const GameViewport: React.FC<Props> = ({
       const swingFrames = Math.max(12, Math.min(24, Math.round(cooldownFrames * 0.8)));
       const reach = swordSpec?.reachPx ?? 22;
       const bladeColor = swordSpec?.colorHex ?? '#DE2626';
+      const swordTier = swordSpec?.sortOrder ?? 1;
 
-      soundEngine.playSlashSFX();
+      soundEngine.playSlashSFX(swordTier);
       if (chargeMode === 'HELD_2S') {
         screenEffects.triggerFlash('#FFFFFF', 0.25, 0.14);
       }
@@ -403,7 +532,8 @@ export const GameViewport: React.FC<Props> = ({
         variation: varIdx,
         reachPx: reach,
         colorHex: bladeColor,
-        chargeMode
+        chargeMode,
+        swordTier
       };
       swordCooldownRef.current = chargeMode === 'HELD_2S' ? cooldownFrames + 6 : cooldownFrames;
 
@@ -510,15 +640,16 @@ export const GameViewport: React.FC<Props> = ({
     const playerStat = combatEngine.getActorStats('player');
     const reach = swordSpec?.reachPx ?? 22;
     const bladeColor = swordSpec?.colorHex ?? '#DE2626';
+    const swordTier = swordSpec?.sortOrder ?? 1;
     const spinRadius = reach + 18;
 
-    soundEngine.playSpinAttackSFX();
+    soundEngine.playSpinAttackSFX(swordTier);
     screenEffects.triggerShake(12, 0.4);
     screenEffects.triggerFlash('#DE2626', 0.35, 0.2);
     const px = bejsonEngine.playerX;
     const py = bejsonEngine.playerY;
 
-    spinAnimRef.current = { x: px, y: py, timer: 22, maxTimer: 22, reachPx: reach, colorHex: bladeColor };
+    spinAnimRef.current = { x: px, y: py, timer: 22, maxTimer: 22, reachPx: reach, colorHex: bladeColor, swordTier };
     // High-risk / high-reward spin recovery window scaled from weapon cadence
     swordCooldownRef.current = combatEngine.getSwingCooldownFrames(shadowEngine.equippedSwordSlug) + 16;
 
@@ -741,6 +872,11 @@ export const GameViewport: React.FC<Props> = ({
   // Keyboard Listeners (including Shield Guard / Perfect Block on Shift/L and Sheath on F)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isModalOpenRef.current) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return;
+      }
       const key = e.key.toLowerCase();
       const wasDown = Boolean(keysRef.current[key]);
       keysRef.current[key] = true;
@@ -1062,6 +1198,7 @@ export const GameViewport: React.FC<Props> = ({
       const py = bejsonEngine.playerY;
 
       screenEffects.update(1 / 60);
+      vfxEngine.update(1 / 60, canvas.width, canvas.height);
 
       // Dynamic Camera Viewport Follow System with $0600 Sector / Supertile Clamping
       const zoomScale = 1.25;
@@ -1392,7 +1529,7 @@ export const GameViewport: React.FC<Props> = ({
               42
             );
           } else {
-            soundEngine.playPlayerHurtSFX();
+            soundEngine.playArmorImpactSFX(equippedTunicSpec?.sortOrder ?? 1);
             screenEffects.triggerShake(10, 0.35);
             screenEffects.triggerFlash('#DE2626', 0.55, 0.25);
             pushCombatPopup(px, py - 22, `-${hit.finalDamage} HP`, '#DE2626', 44);
@@ -1482,6 +1619,9 @@ export const GameViewport: React.FC<Props> = ({
         spinAnim: spinAnimRef.current,
         equippedTunicColor: equippedTunicSpec?.colorHex,
         equippedShieldColor: equippedShieldSpec?.colorHex,
+        equippedSwordTier: combatEngine.getSwordSpec(shadowEngine.equippedSwordSlug)?.sortOrder ?? 1,
+        equippedTunicTier: equippedTunicSpec?.sortOrder ?? 1,
+        equippedShieldTier: equippedShieldSpec?.sortOrder ?? 1,
         shadowCaveWorldObjs,
         ganonsTowerWorldObjs,
         overworldWorldObjs,

@@ -218,6 +218,23 @@
       "2026-12-08T08:10:00Z"
     ],
     [
+      "c5050001-0003-4c00-8000-000000000004",
+      "CombatEquipmentSpec",
+      "SHIELD",
+      "malice_aegis_shield",
+      "LEGENDARY",
+      4,
+      false,
+      "DARK",
+      0,
+      0,
+      1.0,
+      0.75,
+      "Legendary horned crimson sovereign shield (100% absorption, 75% knockback resist).",
+      "{}",
+      "2026-12-18T05:10:00Z"
+    ],
+    [
       "c5050001-0004-4c00-8000-000000000001",
       "CombatRulesConfig",
       "COMBAT_RULES",

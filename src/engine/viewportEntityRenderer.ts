@@ -10,6 +10,7 @@ import { physicsEngine } from './physicsEngine';
 import { projectilePhysics } from '../lib/lib_bejson_Gaming_projectile_physics';
 import { spritePerspectiveEngine } from '../lib/lib_bejson_Viewport_sprites';
 import { combatEngine } from '../lib/lib_bejson_Gaming_combat_engine';
+import { drawGearGlyph } from './viewportGearSprites';
 import type { CutsceneRuntimeBridge } from '../lib/lib_bejson_Gaming_cutscene_vm';
 import type {
   DestructibleProp,
@@ -47,6 +48,9 @@ export interface EntityRenderParams {
   spinAnim: SpinAnimState | null;
   equippedTunicColor?: string;
   equippedShieldColor?: string;
+  equippedSwordTier?: number;
+  equippedTunicTier?: number;
+  equippedShieldTier?: number;
   shadowCaveWorldObjs: WorldObjectEntry[];
   ganonsTowerWorldObjs: WorldObjectEntry[];
   overworldWorldObjs: WorldObjectEntry[];
@@ -83,6 +87,9 @@ export function renderEntityAndOverheadPasses(params: EntityRenderParams): void 
     spinAnim,
     equippedTunicColor,
     equippedShieldColor,
+    equippedSwordTier = 1,
+    equippedTunicTier = 1,
+    equippedShieldTier = 1,
     shadowCaveWorldObjs,
     ganonsTowerWorldObjs,
     overworldWorldObjs,
@@ -266,38 +273,68 @@ export function renderEntityAndOverheadPasses(params: EntityRenderParams): void 
         if (pr.openAnimTimer && pr.openAnimTimer > 0) {
           pr.openAnimTimer--;
         }
+        if (pr.cooldownTimer && pr.cooldownTimer > 0) {
+          pr.cooldownTimer--;
+        }
+        const isUpgradeChest = Boolean(pr.upgradeKind);
+        const trimColor =
+          pr.upgradeKind === 'SWORD'
+            ? '#DE2626'
+            : pr.upgradeKind === 'ARMOR'
+            ? '#8b5cf6'
+            : pr.upgradeKind === 'SHIELD'
+            ? '#38bdf8'
+            : '#f59e0b';
+
+        if (isUpgradeChest && !isOpen) {
+          const glowPulse = 0.25 + 0.15 * Math.sin(tick * 0.12);
+          ctx.fillStyle = pr.upgradeKind === 'SWORD'
+            ? `rgba(222, 38, 38, ${glowPulse.toFixed(2)})`
+            : pr.upgradeKind === 'ARMOR'
+            ? `rgba(139, 92, 246, ${glowPulse.toFixed(2)})`
+            : `rgba(56, 189, 248, ${glowPulse.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(pr.x, pr.y + 3, 15, 8, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
         ctx.fillStyle = 'rgba(0,0,0,0.45)';
         ctx.fillRect(pr.x - 12, pr.y + 5, 24, 5);
-        ctx.fillStyle = '#78350f';
+        ctx.fillStyle = isUpgradeChest ? '#27272a' : '#78350f';
         ctx.fillRect(pr.x - 11, pr.y - 6, 22, 13);
-        ctx.strokeStyle = '#f59e0b';
+        ctx.strokeStyle = trimColor;
         ctx.lineWidth = 1.5;
         ctx.strokeRect(pr.x - 11, pr.y - 6, 22, 13);
         if (isOpen) {
           ctx.fillStyle = '#09090b';
           ctx.fillRect(pr.x - 9, pr.y - 5, 18, 6);
-          ctx.fillStyle = '#92400e';
+          ctx.fillStyle = isUpgradeChest ? '#3f3f46' : '#92400e';
           ctx.fillRect(pr.x - 11, pr.y - 12, 22, 6);
-          ctx.strokeStyle = '#f59e0b';
+          ctx.strokeStyle = trimColor;
           ctx.strokeRect(pr.x - 11, pr.y - 12, 22, 6);
         } else {
-          ctx.fillStyle = '#b45309';
+          ctx.fillStyle = isUpgradeChest ? '#3f3f46' : '#b45309';
           ctx.fillRect(pr.x - 11, pr.y - 8, 22, 5);
-          ctx.fillStyle = '#DE2626';
+          ctx.fillStyle = trimColor;
           ctx.fillRect(pr.x - 3, pr.y - 4, 6, 5);
           ctx.fillStyle = '#fde047';
           ctx.fillRect(pr.x - 1.5, pr.y - 2.5, 3, 2);
         }
         if (pr.openAnimTimer && pr.openAnimTimer > 0) {
-          const lift = (55 - pr.openAnimTimer) * 0.35;
-          ctx.font = '15px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(pr.icon || '★', pr.x, pr.y - 14 - lift);
+          const lift = (55 - pr.openAnimTimer) * 0.38;
+          if (pr.upgradeKind) {
+            const glyphCat = pr.upgradeKind === 'ARMOR' ? 'TUNIC' : pr.upgradeKind;
+            drawGearGlyph(ctx, glyphCat, pr.upgradeTier || 1, pr.x, pr.y - 16 - lift, 18);
+          } else {
+            ctx.font = '15px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(pr.icon || '★', pr.x, pr.y - 14 - lift);
+          }
         }
         ctx.fillStyle = isOpen ? '#a1a1aa' : '#ffffff';
         ctx.font = 'bold 7px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(isOpen ? `${pr.title || 'CHEST'} [OPEN]` : `${pr.title || 'CHEST'}`, pr.x, pr.y + 16);
+        ctx.fillText(isOpen ? `${pr.title || 'CHEST'} [MAX]` : `${pr.title || 'CHEST'}`, pr.x, pr.y + 16);
         ctx.textAlign = 'left';
       } else if (pr.type === 'pedestal') {
         ctx.fillStyle = '#09090b';
@@ -535,6 +572,107 @@ export function renderEntityAndOverheadPasses(params: EntityRenderParams): void 
       const isSwordActive = isSlashing || isCharging || isSpinning;
       const facing = bejsonEngine.playerFacing;
       const isSwordOverBody = facing === 'RIGHT' || facing === 'DOWN';
+      const swordTier = slashAnim?.swordTier ?? spinAnim?.swordTier ?? equippedSwordTier ?? 1;
+      const tunicTier = Math.max(1, Math.min(4, Math.round(equippedTunicTier || 1)));
+      const shieldTier = Math.max(1, Math.min(4, Math.round(equippedShieldTier || 1)));
+
+      const drawAngledBlade = (angle: number, bladeLen: number, tier: number, isCharged2s: boolean) => {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(angle);
+
+        if (tier >= 4) {
+          // T4 MAX: Red Jagged Ganon Doom Blade (serrated crimson barbs along both edges)
+          ctx.fillStyle = isCharged2s ? '#fde047' : '#DE2626';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(6, -3);
+          const steps = 5;
+          for (let s = 0; s < steps; s++) {
+            const x0 = 8 + (s * (bladeLen - 10)) / steps;
+            const xm = x0 + (bladeLen - 10) / (steps * 2);
+            ctx.lineTo(xm, -6);
+            ctx.lineTo(x0 + (bladeLen - 10) / steps, -3.2);
+          }
+          ctx.lineTo(bladeLen + 4, 0);
+          for (let s = steps - 1; s >= 0; s--) {
+            const x0 = 8 + (s * (bladeLen - 10)) / steps;
+            const xm = x0 + (bladeLen - 10) / (steps * 2);
+            ctx.lineTo(x0 + (bladeLen - 10) / steps, 3.2);
+            ctx.lineTo(xm, 6);
+          }
+          ctx.lineTo(6, 3);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+
+          // Dark malice core fuller + crimson horn crossguard
+          ctx.fillStyle = '#18181b';
+          ctx.fillRect(8, -1.2, bladeLen - 12, 2.4);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(10, -0.5, bladeLen - 16, 1);
+          ctx.fillStyle = '#09090b';
+          ctx.strokeStyle = '#DE2626';
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(4, -6, 3.5, 12);
+          ctx.strokeRect(4, -6, 3.5, 12);
+        } else if (tier === 3) {
+          // T3: Broad Obsidian Greatsword with volcanic ember fuller
+          ctx.fillStyle = '#18181b';
+          ctx.strokeStyle = isCharged2s ? '#fde047' : '#f97316';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(6, -3.2);
+          ctx.lineTo(bladeLen - 4, -2.6);
+          ctx.lineTo(bladeLen + 2, 0);
+          ctx.lineTo(bladeLen - 4, 2.6);
+          ctx.lineTo(6, 3.2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fb923c';
+          ctx.fillRect(8, -0.8, bladeLen - 13, 1.6);
+          ctx.fillStyle = '#09090b';
+          ctx.fillRect(4.5, -5, 3, 10);
+        } else if (tier === 2) {
+          // T2: Shadow Broadsword with indigo rune core
+          ctx.fillStyle = '#e4e4e7';
+          ctx.strokeStyle = isCharged2s ? '#fde047' : '#6366f1';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(6, -2.2);
+          ctx.lineTo(bladeLen - 3, -1.8);
+          ctx.lineTo(bladeLen + 1, 0);
+          ctx.lineTo(bladeLen - 3, 1.8);
+          ctx.lineTo(6, 2.2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#6366f1';
+          ctx.fillRect(8, -0.6, bladeLen - 12, 1.2);
+          ctx.fillStyle = '#312e81';
+          ctx.fillRect(5, -4, 2.5, 8);
+        } else {
+          // T1: Short Steel Sword
+          ctx.fillStyle = '#d4d4d8';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(5, -1.5);
+          ctx.lineTo(bladeLen - 2, -1.3);
+          ctx.lineTo(bladeLen, 0);
+          ctx.lineTo(bladeLen - 2, 1.3);
+          ctx.lineTo(5, 1.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#71717a';
+          ctx.fillRect(4.5, -3.2, 2, 6.4);
+        }
+
+        ctx.restore();
+      };
 
       const renderSwordSlash = () => {
         if (slashAnim && slashAnim.timer > 0) {
@@ -561,51 +699,84 @@ export function renderEntityAndOverheadPasses(params: EntityRenderParams): void 
           const currentSweep = (progress - 0.5) * sweepSpan;
           const currentBladeAngle = baseAngle + currentSweep;
           const bladeLength = (slashAnim.reachPx || 22) + extensionBonus;
-          const bladeX = px + Math.cos(currentBladeAngle) * bladeLength;
-          const bladeY = py + Math.sin(currentBladeAngle) * bladeLength;
-          const edgeColor = slashAnim.chargeMode === 'HELD_2S' ? '#fde047' : slashAnim.colorHex || '#DE2626';
+          const trailStartAngle = Math.max(startAngle, currentBladeAngle - Math.PI * (swordTier >= 3 ? 0.65 : 0.5));
+          const is2s = slashAnim.chargeMode === 'HELD_2S';
 
-          const trailStartAngle = Math.max(startAngle, currentBladeAngle - Math.PI * 0.55);
-          ctx.fillStyle = slashAnim.chargeMode === 'HELD_2S'
-            ? 'rgba(253, 224, 71, 0.48)'
-            : varIdx === 1
-            ? 'rgba(255, 255, 255, 0.45)'
-            : 'rgba(222, 38, 38, 0.4)';
+          // Tier-graded Swing Crescent Trail
+          if (is2s) {
+            ctx.fillStyle = 'rgba(253, 224, 71, 0.48)';
+          } else if (swordTier >= 4) {
+            ctx.fillStyle = 'rgba(222, 38, 38, 0.54)';
+          } else if (swordTier === 3) {
+            ctx.fillStyle = 'rgba(249, 115, 22, 0.44)';
+          } else if (swordTier === 2) {
+            ctx.fillStyle = 'rgba(99, 102, 241, 0.42)';
+          } else {
+            ctx.fillStyle = 'rgba(228, 228, 231, 0.34)';
+          }
+
           ctx.beginPath();
-          ctx.arc(px, py, bladeLength + 2, trailStartAngle, currentBladeAngle);
+          ctx.arc(px, py, bladeLength + (swordTier >= 4 ? 5 : 2), trailStartAngle, currentBladeAngle);
           ctx.lineTo(px, py);
           ctx.closePath();
           ctx.fill();
 
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(px, py);
-          ctx.lineTo(bladeX, bladeY);
-          ctx.stroke();
+          // T4 Red Jagged Serrated Energy Crescent Teeth along the arc outer rim
+          if (swordTier >= 4) {
+            ctx.strokeStyle = is2s ? '#fde047' : '#DE2626';
+            ctx.lineWidth = 2.2;
+            ctx.beginPath();
+            const teeth = 8;
+            for (let ti = 0; ti <= teeth; ti++) {
+              const a = trailStartAngle + ((currentBladeAngle - trailStartAngle) * ti) / teeth;
+              const rad = bladeLength + (ti % 2 === 0 ? 7 : 2);
+              const tx = px + Math.cos(a) * rad;
+              const ty = py + Math.sin(a) * rad;
+              if (ti === 0) ctx.moveTo(tx, ty);
+              else ctx.lineTo(tx, ty);
+            }
+            ctx.stroke();
 
-          ctx.strokeStyle = edgeColor;
-          ctx.lineWidth = slashAnim.chargeMode === 'HELD_2S' ? 6 : 5;
-          ctx.beginPath();
-          ctx.moveTo(px + Math.cos(currentBladeAngle) * 5, py + Math.sin(currentBladeAngle) * 5);
-          ctx.lineTo(bladeX, bladeY);
-          ctx.stroke();
+            // Crimson malice embers flying off jagged arc
+            for (let sp = 0; sp < 4; sp++) {
+              const sa = trailStartAngle + (currentBladeAngle - trailStartAngle) * ((sp + 0.5) / 4);
+              const sr = bladeLength + 4 + ((tick + sp * 3) % 6);
+              ctx.fillStyle = sp % 2 === 0 ? '#DE2626' : '#ffffff';
+              ctx.fillRect(px + Math.cos(sa) * sr - 1, py + Math.sin(sa) * sr - 1, 2.5, 2.5);
+            }
+          } else if (swordTier === 3) {
+            ctx.strokeStyle = '#fb923c';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(px, py, bladeLength + 3, trailStartAngle, currentBladeAngle);
+            ctx.stroke();
+          }
 
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(bladeX - 1.5, bladeY - 1.5, 3, 3);
+          drawAngledBlade(currentBladeAngle, bladeLength, swordTier, is2s);
         }
       };
 
       const renderObsidianShield = () => {
         const shieldAccent = equippedShieldColor || '#52525b';
-        const guardOffset = isShieldBlocking && !isSheathed ? 2 : 0;
-        if (isSheathed) {
-          if (facing === 'UP') {
-            const sW = 12;
-            const sH = 15;
-            const sX = px - 6;
-            const sY = py - 8;
-            ctx.fillStyle = '#000000';
+        const guardOffset = isShieldBlocking && !isSheathed ? 2.5 : 0;
+
+        const drawDetailedShield = (sX: number, sY: number, sW: number, sH: number, tier: number) => {
+          if (tier === 1) {
+            // T1: Dark Iron Round Buckler
+            const cx = sX + sW / 2;
+            const cy = sY + sH / 2;
+            ctx.fillStyle = '#18181b';
+            ctx.beginPath();
+            ctx.arc(cx, cy, sW * 0.45, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#a1a1aa';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.fillStyle = '#71717a';
+            ctx.fillRect(cx - 1.5, cy - 1.5, 3, 3);
+          } else if (tier === 2) {
+            // T2: Royal Cobalt Kite Shield
+            ctx.fillStyle = '#1d4ed8';
             ctx.beginPath();
             ctx.moveTo(sX, sY);
             ctx.lineTo(sX + sW, sY);
@@ -614,101 +785,117 @@ export function renderEntityAndOverheadPasses(params: EntityRenderParams): void 
             ctx.lineTo(sX, sY + sH - 4);
             ctx.closePath();
             ctx.fill();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 1.4;
             ctx.stroke();
-            ctx.fillStyle = shieldAccent;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(sX + sW / 2 - 1, sY + 3, 2, sH - 7);
+            ctx.fillRect(sX + 2.5, sY + 5, sW - 5, 2);
+          } else if (tier === 3) {
+            // T3: Spiked Obsidian Tower Shield
+            ctx.fillStyle = '#09090b';
             ctx.beginPath();
-            ctx.moveTo(sX + 2, sY + 3);
-            ctx.lineTo(sX + sW - 2, sY + 3);
-            ctx.lineTo(sX + sW / 2, sY + sH - 3);
+            ctx.moveTo(sX - 1, sY + 1);
+            ctx.lineTo(sX + sW / 2, sY - 2);
+            ctx.lineTo(sX + sW + 1, sY + 1);
+            ctx.lineTo(sX + sW, sY + sH - 3);
+            ctx.lineTo(sX + sW / 2, sY + sH + 1);
+            ctx.lineTo(sX, sY + sH - 3);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#a855f7';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            // Metallic Side Spikes
+            ctx.fillStyle = '#d4d4d8';
+            ctx.fillRect(sX - 2.5, sY + 5, 2.5, 2.5);
+            ctx.fillRect(sX + sW, sY + 5, 2.5, 2.5);
+            // Violet Rune Core
+            ctx.fillStyle = '#9333ea';
+            ctx.beginPath();
+            ctx.moveTo(sX + sW / 2, sY + 3);
+            ctx.lineTo(sX + sW - 2, sY + sH / 2);
+            ctx.lineTo(sX + sW / 2, sY + sH - 2);
+            ctx.lineTo(sX + 2, sY + sH / 2);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            // T4: Horned Crimson Sovereign Aegis
+            ctx.fillStyle = '#09090b';
+            ctx.beginPath();
+            ctx.moveTo(sX - 2, sY - 3);
+            ctx.lineTo(sX + 3, sY);
+            ctx.lineTo(sX + sW / 2, sY - 2);
+            ctx.lineTo(sX + sW - 3, sY);
+            ctx.lineTo(sX + sW + 2, sY - 3);
+            ctx.lineTo(sX + sW + 1, sY + sH - 3);
+            ctx.lineTo(sX + sW / 2, sY + sH + 2);
+            ctx.lineTo(sX - 1, sY + sH - 3);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = '#DE2626';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            // Crimson Side Barbs
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(sX - 3, sY + 4, 3, 3);
+            ctx.fillRect(sX + sW, sY + 4, 3, 3);
+            // Blazing Malice Eye Core
+            ctx.fillStyle = '#DE2626';
+            ctx.beginPath();
+            ctx.moveTo(sX + sW / 2, sY + 2.5);
+            ctx.lineTo(sX + sW - 2, sY + sH / 2);
+            ctx.lineTo(sX + sW / 2, sY + sH - 1.5);
+            ctx.lineTo(sX + 2, sY + sH / 2);
             ctx.closePath();
             ctx.fill();
             ctx.fillStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.moveTo(sX + 4, sY + 5);
-            ctx.lineTo(sX + sW - 4, sY + 5);
-            ctx.lineTo(sX + sW / 2, sY + sH - 5);
-            ctx.closePath();
-            ctx.fill();
+            ctx.fillRect(sX + sW / 2 - 1, sY + sH / 2 - 1, 2, 2);
+          }
+        };
+
+        if (isSheathed) {
+          if (facing === 'UP') {
+            const sW = shieldTier >= 4 ? 14 : shieldTier === 3 ? 13 : 11;
+            const sH = shieldTier >= 3 ? 16 : 14;
+            drawDetailedShield(px - sW / 2, py - 8, sW, sH, shieldTier);
           } else if (facing === 'LEFT' || facing === 'RIGHT') {
             const sX = facing === 'LEFT' ? px - 10 : px + 2;
             const sY = py - 7;
             ctx.fillStyle = '#000000';
-            ctx.fillRect(sX, sY, 4, 14);
-            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(sX, sY, 4 + (shieldTier >= 3 ? 1 : 0), 14);
+            ctx.fillStyle = shieldTier === 4 ? '#DE2626' : '#ffffff';
             ctx.fillRect(sX, sY, 1.5, 14);
             ctx.fillStyle = shieldAccent;
-            ctx.fillRect(sX + 1, sY + 3, 2, 8);
+            ctx.fillRect(sX + 1.5, sY + 3, 2, 8);
           }
         } else {
           if (facing === 'UP') {
-            const sW = 10;
-            const sH = 14;
-            const sX = px - 14;
-            const sY = py - 4 - guardOffset;
-            ctx.fillStyle = '#000000';
-            ctx.beginPath();
-            ctx.moveTo(sX, sY);
-            ctx.lineTo(sX + sW, sY);
-            ctx.lineTo(sX + sW, sY + sH - 3);
-            ctx.lineTo(sX + sW / 2, sY + sH);
-            ctx.lineTo(sX, sY + sH - 3);
-            ctx.closePath();
-            ctx.fill();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.2;
-            ctx.stroke();
-            ctx.fillStyle = '#27272a';
-            ctx.fillRect(sX + 2, sY + 3, sW - 4, 3);
-            ctx.fillRect(sX + 2, sY + 8, sW - 4, 2);
-            ctx.fillStyle = shieldAccent;
-            ctx.fillRect(sX + sW / 2 - 1, sY + 3, 2, 3);
+            const sW = shieldTier >= 3 ? 12 : 10;
+            const sH = shieldTier >= 3 ? 15 : 13;
+            drawDetailedShield(px - 14 - (shieldTier >= 3 ? 1 : 0), py - 4 - guardOffset, sW, sH, shieldTier);
           } else if (facing === 'LEFT' || facing === 'RIGHT') {
+            const sW = shieldTier >= 3 ? 5 : 4;
             const sX = facing === 'LEFT' ? px - 11 - guardOffset : px + 7 + guardOffset;
             const sY = py - 4;
-            const sW = 4;
-            const sH = 14;
+            const sH = shieldTier >= 3 ? 15 : 13;
             ctx.fillStyle = '#000000';
             ctx.fillRect(sX, sY, sW, sH);
-            ctx.fillStyle = '#ffffff';
-            if (facing === 'LEFT') ctx.fillRect(sX, sY, 1.5, sH);
-            else ctx.fillRect(sX + sW - 1.5, sY, 1.5, sH);
+            ctx.fillStyle = shieldTier === 4 ? '#DE2626' : '#ffffff';
+            if (facing === 'LEFT') ctx.fillRect(sX, sY, 1.8, sH);
+            else ctx.fillRect(sX + sW - 1.8, sY, 1.8, sH);
             ctx.fillStyle = shieldAccent;
-            ctx.fillRect(sX + 1, sY + 3, 2, sH - 6);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(sX + 1, sY + 6, 2, 2);
+            ctx.fillRect(sX + 1, sY + 3, sW - 2, sH - 6);
+            if (shieldTier === 4) {
+              ctx.fillStyle = '#DE2626';
+              const hornX = facing === 'LEFT' ? sX - 2 : sX + sW;
+              ctx.fillRect(hornX, sY - 2, 2, 3);
+              ctx.fillRect(hornX, sY + sH - 2, 2, 3);
+            }
           } else {
-            const sW = 12;
-            const sH = 15;
-            const sX = px - 14;
-            const sY = py - 3 + guardOffset;
-            ctx.fillStyle = '#000000';
-            ctx.beginPath();
-            ctx.moveTo(sX, sY);
-            ctx.lineTo(sX + sW, sY);
-            ctx.lineTo(sX + sW, sY + sH - 4);
-            ctx.lineTo(sX + sW / 2, sY + sH);
-            ctx.lineTo(sX, sY + sH - 4);
-            ctx.closePath();
-            ctx.fill();
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-            ctx.fillStyle = shieldAccent;
-            ctx.beginPath();
-            ctx.moveTo(sX + 2, sY + 3);
-            ctx.lineTo(sX + sW - 2, sY + 3);
-            ctx.lineTo(sX + sW / 2, sY + sH - 3);
-            ctx.closePath();
-            ctx.fill();
-            ctx.fillStyle = '#ffffff';
-            ctx.beginPath();
-            ctx.moveTo(sX + 4, sY + 5);
-            ctx.lineTo(sX + sW - 4, sY + 5);
-            ctx.lineTo(sX + sW / 2, sY + sH - 5);
-            ctx.closePath();
-            ctx.fill();
+            const sW = shieldTier >= 4 ? 14 : shieldTier === 3 ? 13 : 11;
+            const sH = shieldTier >= 3 ? 16 : 14;
+            drawDetailedShield(px - 14 - (shieldTier >= 4 ? 1 : 0), py - 3 + guardOffset, sW, sH, shieldTier);
           }
         }
       };
@@ -764,73 +951,182 @@ export function renderEntityAndOverheadPasses(params: EntityRenderParams): void 
         const isHurt = playerHurtTimer > 0 && Math.floor(playerHurtTimer / 3) % 2 === 0;
         const legBob = isMoving ? Math.sin(tick * 0.4) * 2.5 : 0;
 
+        // Boots (T3/T4 get armored greaves trim)
         ctx.fillStyle = isHurt ? '#ffffff' : '#000000';
         ctx.fillRect(px - 7 + legBob, py + 10, 5, 5);
         ctx.fillRect(px + 2 - legBob, py + 10, 5, 5);
+        if (tunicTier >= 3 && !isHurt) {
+          ctx.fillStyle = tunicTier === 4 ? '#DE2626' : '#f87171';
+          ctx.fillRect(px - 7 + legBob, py + 10, 5, 1.5);
+          ctx.fillRect(px + 2 - legBob, py + 10, 5, 1.5);
+        }
 
-        const tunicColor = equippedTunicColor || '#000000';
-        ctx.fillStyle = isHurt ? '#ffffff' : tunicColor === '#111111' ? '#000000' : tunicColor;
+        // Armor/Tunic Torso (Escalating 4 Tiers)
+        const tunicColor =
+          tunicTier === 4
+            ? '#2e1065'
+            : tunicTier === 3
+            ? '#991b1b'
+            : tunicTier === 2
+            ? '#1d4ed8'
+            : equippedTunicColor === '#111111' || !equippedTunicColor
+            ? '#09090b'
+            : equippedTunicColor;
+
+        if (tunicTier === 4 && !isHurt) {
+          // Subtle Sovereign Void Aura around T4 Armor
+          const pulseA = 0.25 + 0.15 * Math.sin(tick * 0.12);
+          ctx.fillStyle = `rgba(222, 38, 38, ${pulseA.toFixed(2)})`;
+          ctx.fillRect(px - 11, py - 11, 22, 22);
+        }
+
+        ctx.fillStyle = isHurt ? '#ffffff' : tunicColor;
         ctx.fillRect(px - 9, py - 10, 18, 20);
-        if (tunicColor !== '#111111' && !isHurt) {
-          ctx.strokeStyle = '#000000';
-          ctx.lineWidth = 1;
+        if (!isHurt) {
+          ctx.strokeStyle = tunicTier === 4 ? '#a78bfa' : tunicTier === 3 ? '#DE2626' : tunicTier === 2 ? '#93c5fd' : '#27272a';
+          ctx.lineWidth = tunicTier >= 3 ? 1.2 : 1;
           ctx.strokeRect(px - 8.5, py - 9.5, 17, 19);
         }
 
+        // Layered Armor Details (T2 Pauldrons -> T3 Cuirass -> T4 Spiked Demon Pauldrons & Malice Sigil)
+        if (!isHurt) {
+          if (tunicTier === 2) {
+            // Silver chainmail chest chevron + riveted shoulder pads
+            ctx.fillStyle = '#475569';
+            ctx.fillRect(px - 11, py - 9, 4, 5);
+            ctx.fillRect(px + 7, py - 9, 4, 5);
+            ctx.strokeStyle = '#e2e8f0';
+            ctx.lineWidth = 0.8;
+            ctx.strokeRect(px - 11, py - 9, 4, 5);
+            ctx.strokeRect(px + 7, py - 9, 4, 5);
+            ctx.fillStyle = '#93c5fd';
+            ctx.fillRect(px - 4, py - 6, 8, 2);
+          } else if (tunicTier === 3) {
+            // Heavy crimson plate gorget + flared pauldrons + dark breastplate ribs
+            ctx.fillStyle = '#18181b';
+            ctx.fillRect(px - 6, py - 8, 12, 8);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(px - 2, py - 6, 4, 4);
+            // Flared crimson-trimmed pauldrons
+            ctx.fillStyle = '#18181b';
+            ctx.strokeStyle = '#DE2626';
+            ctx.lineWidth = 1;
+            ctx.fillRect(px - 12, py - 10, 5, 6);
+            ctx.strokeRect(px - 12, py - 10, 5, 6);
+            ctx.fillRect(px + 7, py - 10, 5, 6);
+            ctx.strokeRect(px + 7, py - 10, 5, 6);
+          } else if (tunicTier >= 4) {
+            // Dark Void Breastplate + Ribbed Plate
+            ctx.fillStyle = '#09090b';
+            ctx.fillRect(px - 7, py - 8, 14, 9);
+            ctx.strokeStyle = '#DE2626';
+            ctx.lineWidth = 0.9;
+            ctx.strokeRect(px - 7, py - 8, 14, 9);
+            // Glowing crimson chest sigil
+            ctx.fillStyle = '#DE2626';
+            ctx.beginPath();
+            ctx.moveTo(px, py - 7);
+            ctx.lineTo(px + 3, py - 4);
+            ctx.lineTo(px, py - 1);
+            ctx.lineTo(px - 3, py - 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(px - 0.5, py - 4.5, 1, 1);
+
+            // Spiked Sovereign Demon Pauldrons flaring outward
+            ctx.fillStyle = '#09090b';
+            ctx.strokeStyle = '#DE2626';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(px - 14, py - 12);
+            ctx.lineTo(px - 7, py - 9);
+            ctx.lineTo(px - 7, py - 3);
+            ctx.lineTo(px - 12, py - 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(px + 14, py - 12);
+            ctx.lineTo(px + 7, py - 9);
+            ctx.lineTo(px + 7, py - 3);
+            ctx.lineTo(px + 12, py - 4);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+
+        // Belt & Clasp
         ctx.fillStyle = '#000000';
         ctx.fillRect(px - 9, py, 18, 4);
-        ctx.fillStyle = '#DE2626';
+        ctx.fillStyle = tunicTier === 2 ? '#e2e8f0' : '#DE2626';
         ctx.fillRect(px - 3, py, 6, 4);
 
         if (isShieldBlocking && !isSheathed) {
           const inPerfectWindow = perfectBlockTimer > 0;
           ctx.save();
-          ctx.strokeStyle = inPerfectWindow ? '#fde047' : equippedShieldColor || '#ffffff';
-          ctx.lineWidth = inPerfectWindow ? 2.2 : 1.3;
-          ctx.globalAlpha = inPerfectWindow ? 0.92 : 0.55;
+          ctx.strokeStyle = inPerfectWindow ? '#fde047' : shieldTier === 4 ? '#DE2626' : equippedShieldColor || '#ffffff';
+          ctx.lineWidth = inPerfectWindow ? 2.4 : shieldTier >= 3 ? 1.8 : 1.3;
+          ctx.globalAlpha = inPerfectWindow ? 0.92 : 0.62;
           ctx.beginPath();
-          ctx.arc(px, py - 1, 15, 0, Math.PI * 2);
+          ctx.arc(px, py - 1, shieldTier === 4 ? 17 : 15, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
 
+        // Sheathed Sword on Back (scales dramatically from T1 to RED JAGGED T4!)
         if (!isSwordActive && isSheathed) {
-          ctx.fillStyle = '#000000';
-          ctx.beginPath();
-          if (facing === 'RIGHT') {
-            ctx.moveTo(px - 4, py - 18);
-            ctx.lineTo(px - 14, py + 4);
-            ctx.lineTo(px - 11, py + 5);
-            ctx.lineTo(px - 1, py - 17);
+          const dirSign = facing === 'RIGHT' ? -1 : 1;
+          if (swordTier >= 4) {
+            // Massive Red Jagged Doomblade protruding above back
+            ctx.fillStyle = '#DE2626';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(px + dirSign * 4, py - 24);
+            ctx.lineTo(px + dirSign * 8, py - 18);
+            ctx.lineTo(px + dirSign * 5, py - 14);
+            ctx.lineTo(px + dirSign * 14, py + 4);
+            ctx.lineTo(px + dirSign * 10, py + 6);
+            ctx.lineTo(px + dirSign * 1, py - 17);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            // Horned Doom Guard + Glowing Gem
+            ctx.fillStyle = '#09090b';
+            ctx.fillRect(px + (facing === 'RIGHT' ? -10 : 2), py - 23, 8, 3);
+            ctx.fillStyle = '#DE2626';
+            ctx.fillRect(px + (facing === 'RIGHT' ? -7 : 5), py - 26, 3, 4);
           } else {
-            ctx.moveTo(px + 4, py - 18);
-            ctx.lineTo(px + 14, py + 4);
-            ctx.lineTo(px + 11, py + 5);
-            ctx.lineTo(px + 1, py - 17);
-          }
-          ctx.closePath();
-          ctx.fill();
-          ctx.strokeStyle = '#DE2626';
-          ctx.lineWidth = 1;
-          ctx.stroke();
+            const bladeBodyCol = swordTier === 3 ? '#18181b' : '#000000';
+            const bladeEdgeCol = swordTier === 3 ? '#f97316' : swordTier === 2 ? '#6366f1' : '#a1a1aa';
+            const lenExtra = swordTier === 3 ? 4 : swordTier === 2 ? 2 : 0;
+            ctx.fillStyle = bladeBodyCol;
+            ctx.beginPath();
+            ctx.moveTo(px + dirSign * 4, py - 18 - lenExtra);
+            ctx.lineTo(px + dirSign * 14, py + 4);
+            ctx.lineTo(px + dirSign * 11, py + 5);
+            ctx.lineTo(px + dirSign * 1, py - 17 - lenExtra);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = bladeEdgeCol;
+            ctx.lineWidth = swordTier >= 3 ? 1.4 : 1;
+            ctx.stroke();
 
-          ctx.fillStyle = '#ffffff';
-          if (facing === 'RIGHT') {
-            ctx.fillRect(px - 8, py - 22, 6, 3);
-            ctx.fillRect(px - 6, py - 25, 2, 4);
-            ctx.fillStyle = '#DE2626';
-            ctx.fillRect(px - 7, py - 21, 4, 2);
-          } else {
-            ctx.fillRect(px + 2, py - 22, 6, 3);
-            ctx.fillRect(px + 4, py - 25, 2, 4);
-            ctx.fillStyle = '#DE2626';
-            ctx.fillRect(px + 3, py - 21, 4, 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(px + (facing === 'RIGHT' ? -8 : 2), py - 22 - lenExtra, 6, 3);
+            ctx.fillRect(px + (facing === 'RIGHT' ? -6 : 4), py - 25 - lenExtra, 2, 4);
+            ctx.fillStyle = bladeEdgeCol;
+            ctx.fillRect(px + (facing === 'RIGHT' ? -7 : 3), py - 21 - lenExtra, 4, 2);
           }
         }
 
+        // Player Hood / Head
         ctx.fillStyle = isHurt ? '#ffffff' : '#000000';
         ctx.fillRect(px - 10, py - 16, 20, 8);
-        ctx.fillStyle = '#DE2626';
+        ctx.fillStyle = tunicTier === 4 ? '#a855f7' : '#DE2626';
         if (facing === 'LEFT') ctx.fillRect(px + 2, py - 18, 8, 4);
         else if (facing === 'RIGHT') ctx.fillRect(px - 10, py - 18, 8, 4);
         else ctx.fillRect(px - 4, py - 19, 8, 4);
@@ -867,22 +1163,33 @@ export function renderEntityAndOverheadPasses(params: EntityRenderParams): void 
         const progress = 1 - spinAnim.timer / maxT;
         const spinAngle = progress * Math.PI * 4;
         const bladeLength = (spinAnim.reachPx || 22) + 8;
-        const bladeX = px + Math.cos(spinAngle) * bladeLength;
-        const bladeY = py + Math.sin(spinAngle) * bladeLength;
+        const ringRad = bladeLength + 6 + progress * 14;
 
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(bladeX, bladeY);
-        ctx.stroke();
+        if (swordTier >= 4) {
+          // T4 Red Jagged Spin Shockwave Ring
+          ctx.strokeStyle = '#DE2626';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          const spikes = 16;
+          for (let i = 0; i <= spikes; i++) {
+            const a = spinAngle + (i * Math.PI * 2) / spikes;
+            const r = ringRad + (i % 2 === 0 ? 5 : -3);
+            const sx = px + Math.cos(a) * r;
+            const sy = py + Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(sx, sy);
+            else ctx.lineTo(sx, sy);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = spinAnim.colorHex || '#DE2626';
+          ctx.lineWidth = swordTier >= 3 ? 6 : 4;
+          ctx.beginPath();
+          ctx.arc(px, py, ringRad, 0, Math.PI * 2);
+          ctx.stroke();
+        }
 
-        ctx.strokeStyle = spinAnim.colorHex || '#DE2626';
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.arc(px, py, bladeLength + 6 + progress * 14, 0, Math.PI * 2);
-        ctx.stroke();
-
+        drawAngledBlade(spinAngle, bladeLength, swordTier, false);
         spinAnim.timer--;
       }
 
@@ -951,6 +1258,10 @@ export function renderEntityAndOverheadPasses(params: EntityRenderParams): void 
           ? '#38bdf8'
           : t.slug === 'trg_debug_ppu_console'
           ? '#a855f7'
+          : t.slug === 'trg_debug_storm_lab'
+          ? '#0ea5e9'
+          : t.slug === 'trg_debug_dialog_vfx'
+          ? '#f59e0b'
           : '#DE2626';
       ctx.save();
       ctx.fillStyle = 'rgba(0,0,0,0.65)';
@@ -968,6 +1279,10 @@ export function renderEntityAndOverheadPasses(params: EntityRenderParams): void 
           ? 'A* CUTSCENE'
           : t.slug === 'trg_debug_ppu_console'
           ? 'PPU FX LAB'
+          : t.slug === 'trg_debug_storm_lab'
+          ? 'STORM LAB'
+          : t.slug === 'trg_debug_dialog_vfx'
+          ? 'DIALOG FX LAB'
           : 'QUEST ORACLE';
       ctx.fillText(lbl, b.x + b.width / 2, b.y + b.height / 2 - 2);
       ctx.fillStyle = padColor;

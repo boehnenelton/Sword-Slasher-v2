@@ -35,6 +35,8 @@ export interface DialogNodeDef {
   speed_ms?: number;
   condition?: ConditionAST | null;
   on_enter_effects?: StateEffectOp[];
+  on_enter_vfx?: string;
+  on_enter_vfx_duration_sec?: number;
   choices?: DialogChoiceDef[];
   next_node?: string | null;
 }
@@ -140,6 +142,16 @@ export class BejsonDialogEngine {
     ctx: ConditionEvalContext
   ): void {
     this.activeNode = node;
+    if (node.on_enter_vfx) {
+      worldState.applyEffect(
+        {
+          op: 'TRIGGER_VFX',
+          vfx_slug: node.on_enter_vfx,
+          duration_sec: node.on_enter_vfx_duration_sec
+        },
+        ctx
+      );
+    }
     if (node.on_enter_effects && node.on_enter_effects.length > 0) {
       worldState.applyEffects(node.on_enter_effects, ctx);
     }

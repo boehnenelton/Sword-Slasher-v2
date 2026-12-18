@@ -78,7 +78,9 @@
         "RUN_CUTSCENE",
         "OPEN_DIALOG",
         "MUTATE_STATE",
-        "WARP_LEVEL"
+        "WARP_LEVEL",
+        "TRIGGER_VFX",
+        "CLEAR_VFX"
       ],
       "field_uuid": "105a5005-0001-4000-8000-000000000009"
     },
@@ -353,6 +355,38 @@
       15,
       true,
       "2026-12-11T17:55:00Z"
+    ],
+    [
+      "trg-0001-4000-8000-000000000027",
+      "ConditionalTrigger",
+      "ON_INTERACT",
+      "trg_debug_storm_lab",
+      "debug_chamber",
+      90,
+      "{\"x\": 240, \"y\": 576, \"width\": 64, \"height\": 64}",
+      null,
+      "OPEN_DIALOG",
+      "dlg_debug_storm_lab",
+      null,
+      15,
+      true,
+      "2026-12-18T11:30:00Z"
+    ],
+    [
+      "trg-0001-4000-8000-000000000028",
+      "ConditionalTrigger",
+      "ON_INTERACT",
+      "trg_debug_dialog_vfx",
+      "debug_chamber",
+      90,
+      "{\"x\": 240, \"y\": 464, \"width\": 64, \"height\": 64}",
+      null,
+      "OPEN_DIALOG",
+      "dlg_debug_dialog_vfx",
+      null,
+      15,
+      true,
+      "2026-12-18T11:30:00Z"
     ]
   ]
 }

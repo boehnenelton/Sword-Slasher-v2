@@ -218,6 +218,24 @@
       "sign_01",
       "[{\"id\": \"sign_01\", \"speaker\": \"CRIMSON WAYSTONE\", \"speaker_badge_hex\": \"#DE2626\", \"text\": \"EAST -> GANON'S TOWER (SECTOR 0x1C · CHAMBER OF RIFTS). Follow the crimson lanterns across the blood moat to answer Ganon's summons.\", \"speed_ms\": 18, \"next_node\": null}]",
       "2026-12-11T17:55:00Z"
+    ],
+    [
+      "dlg-0001-4000-8000-000000000037",
+      "DialogGraph",
+      "CHOICE_PROMPT",
+      "dlg_debug_storm_lab",
+      "storm_menu",
+      "[{\"id\": \"storm_menu\", \"speaker\": \"WEATHER & STORM LAB\", \"speaker_badge_hex\": \"#0ea5e9\", \"text\": \"Select a BEJSON Weather/Storm VFX preset ([vfx_presets.105a.bejson]) to preview in real time:\", \"speed_ms\": 14, \"choices\": [{\"label\": \"Obsidian Thunderstorm (Rain + Lightning)\", \"next_node\": null, \"effects\": [{\"op\": \"TRIGGER_VFX\", \"vfx_slug\": \"vfx_rain_storm\"}]}, {\"label\": \"Shadow Drizzle (Light Rain)\", \"next_node\": null, \"effects\": [{\"op\": \"TRIGGER_VFX\", \"vfx_slug\": \"vfx_rain_light\"}]}, {\"label\": \"Malice Blood Tempest (Crimson Storm)\", \"next_node\": null, \"effects\": [{\"op\": \"TRIGGER_VFX\", \"vfx_slug\": \"vfx_blood_storm\"}]}, {\"label\": \"Clear Weather & Stop VFX\", \"next_node\": null, \"effects\": [{\"op\": \"CLEAR_VFX\"}]}]}]",
+      "2026-12-18T11:30:00Z"
+    ],
+    [
+      "dlg-0001-4000-8000-000000000038",
+      "DialogGraph",
+      "STANDARD_BOX",
+      "dlg_debug_dialog_vfx",
+      "dvfx_1",
+      "[{\"id\": \"dvfx_1\", \"speaker\": \"CINEMATIC FX DEMO\", \"speaker_badge_hex\": \"#f59e0b\", \"on_enter_vfx\": \"vfx_dialog_thunder_omen\", \"text\": \"THUNDER OMEN: Dialog nodes can launch reusable storm & lightning strikes on entry via on_enter_vfx.\", \"speed_ms\": 18, \"next_node\": \"dvfx_2\"}, {\"id\": \"dvfx_2\", \"speaker\": \"CINEMATIC FX DEMO\", \"speaker_badge_hex\": \"#DE2626\", \"on_enter_vfx\": \"vfx_dialog_shockwave\", \"text\": \"MALICE SHOCKWAVE: Any dialog beat or event trigger can fire expanding shockwaves, embers, and crimson vignettes.\", \"speed_ms\": 18, \"next_node\": \"dvfx_3\"}, {\"id\": \"dvfx_3\", \"speaker\": \"CINEMATIC FX DEMO\", \"speaker_badge_hex\": \"#a855f7\", \"on_enter_vfx\": \"vfx_dialog_dream_mist\", \"text\": \"ETHEREAL MIST: Timed atmospheric presets fade cleanly when finished. What next?\", \"speed_ms\": 18, \"choices\": [{\"label\": \"Clear VFX & Exit\", \"next_node\": null, \"effects\": [{\"op\": \"CLEAR_VFX\"}]}, {\"label\": \"Let Mist Drift & Fade (6s)\", \"next_node\": null, \"effects\": []}]}]",
+      "2026-12-18T11:30:00Z"
     ]
   ]
 }

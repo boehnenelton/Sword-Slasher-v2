@@ -1,16 +1,47 @@
 # dev/change-log.md - Revision History
 
-## [Unreleased — JS Engine Starting-Scene Parity Fix] - 2026-12-15
-- **Root cause:** Vanilla JS engine fetched `cutscenes.105a.bejson` / `triggers.105a.bejson` but never hydrated a cutscene director, so the `ON_MAP_LOAD` trigger `trg_shadow_cave_awakening` (-> `cs_shadow_awakening`) never fired. Player started standing, input live, flag `intro_cave_awakening_done` unset, storyline stuck at 0.
-- **New JS mirrors (generated from TS via esbuild type-strip, not hand-edited):** `src/lib/lib_js/lib_bejson_Gaming_cutscene_vm.js`, `src/lib/lib_js/lib_bejson_Gaming_cutscene_renderer.js`.
-- **`Engines/JS/main.js`:** hydrate `CutsceneDirectorVM` + bind `worldState` callbacks at boot; `notifyLevelChanged` on every level entry; per-frame `tick()`; input freeze while cutscene/dialog active; A-button dialog advance + `ON_INTERACT` triggers; schema-dialog DOM overlay (typewriter, choices) + SKIP button; cutscene SFX (`dark_aura`, `ganon_call`, `heartbeat`, `torch_ignite`, `illusion_shatter`); camera override; cutscene actors; SITTING_RITUAL/RISING pose; floor pentagram; dynamic darkness/candlelight veil (JS previously had no veil at all); HUD hide + PPU overlay (eyelid, echo, banner, HDMA, mosaic).
-- **Verified:** Playwright/Chromium run of `Engines/JS/index.html` plays the full 55-opcode opening, 6 dialog beats, ends with `intro_cave_awakening_done=true`, storyline 10, input unlocked, 0 console/network errors. Screenshots in `Images/JS_Engine/`.
-- Version fields in `bejson_project.json` / `package.json` intentionally not bumped (pending user confirmation of release boundary).
+## [2.0.0-105 / Reusable Weather & Cinematic VFX Library + Modal Input Guard] - 2026-12-18
+- **BEJSON 105a VFX Presets (`game_data/raw/vfx/vfx_presets.105a.bejson`, `public/data/vfx/vfx_presets.105a.bejson`):**
+  - Added schema-driven `VfxPreset` dataset (`vfx_clear`, `vfx_rain_light`, `vfx_rain_storm`, `vfx_blood_storm`, `vfx_dialog_thunder_omen`, `vfx_dialog_shockwave`, `vfx_dialog_dream_mist`) and registered `vfx_presets` in `105a.mfdb.bejson`, `bejsonEngine.ts`, and `FlaskSystemModal.tsx`.
+- **Reusable VFX Library (`src/lib/lib_bejson_Gaming_vfx_library.ts` + 1:1 JS mirror `src/lib/lib_js/lib_bejson_Gaming_vfx_library.js`):**
+  - Built pre-allocated particle/splash/forked-lightning/shockwave/vignette runtime with `E_GAMING_VFX_PRESET_MISSING` (`E_GAMING_415`) and Web Audio thunder & shockwave synthesis (`soundEngine.playThunderCrackSFX`, `soundEngine.playShockwavePulseSFX`).
+  - Wired `TRIGGER_VFX` / `CLEAR_VFX` / `VFX_PLAY` across `WorldStateManager`, `BejsonDialogEngine` (`on_enter_vfx` & effect ops), `CutsceneDirectorVM` (trigger actions & opcodes), `viewportHudRenderer.ts`, and `GameViewport.tsx`.
+- **Debug Chamber Test Labs & Input Tune-Up (`dialogs.105a.bejson`, `triggers.105a.bejson`, `viewportEntityRenderer.ts`, `GameViewport.tsx`, `App.tsx`):**
+  - Added interactive `STORM LAB` (`trg_debug_storm_lab`) and `DIALOG FX LAB` (`trg_debug_dialog_vfx`) test pads in `debug_chamber`.
+  - Isolated `GameViewport` keyboard listeners and cleared held movement/action buffers whenever any modal overlay (`isModalOpen`) or text input is active.
 
-## [1.0.62 / Package 164 — Vanilla JS Engine Audit & Hardening] - 2026-12-14
-- **Vanilla JS Texture & Sprite Cache (`src/lib/lib_js/lib_bejson_Gaming_engine.js`):** Added `preloadSvgSpriteCacheAsync()`, `getSpriteMeta()`, `spriteMetaCache`, `failedSprites` tracking, `worldObjectsCache` memoization, `img.onerror` diagnostics, and null/malformed `registerDocument()` guards.
-- **Vanilla JS Engine Fixes (`Engines/JS/main.js`, `Engines/JS/index.html`):** Fixed DOM XSS in `renderSubScreenOverlay()` via `escapeHtml()`, enforced same-origin on `config.json` `raw_data_path`, parallelized 31 BEJSON fetches with diagnostic error banner, fixed `chest` slash crash (`return prop`), wired `chest_tunic_t1..t4` to `shadowEngine.unlockTunic()`, integrated 24/28 sprites (19 environmental SVG sprites + `shadow_link_sheet`, `ganon_sheet`, `slime_sheet`, `guard_sheet`, `shadow_arrow_flight_32x32`; 4 remaining unused sheets documented), fixed crossbow damage/knockback, arrow pierce bug, Game Over lockouts, `A`-key walk/interact conflict, `blur` key reset, room hotkeys `[2]/[3]/[4]`, biome audio slugs, and aligned `btn-room-courtyard` label to `Ganon's Tower [4]`.
-- **Relative-Path Launcher (`Engines/JS/launch_js_engine.py`):** Added stdlib-only loopback HTTP server anchored to `Path(__file__).resolve()` serving repository root on `127.0.0.1` with auto-port selection, `.js`/`.bejson` MIME types, `Cache-Control: no-store`, and `403` dotfile/traversal protection.
+## [2.0.0-105 / Equipment Menu Compact Vertical Fit & Gear Strip Cleanup] - 2026-12-18
+- **Inventory & Equipment Sub-Screen (`src/components/SubScreenOverlay.tsx`):**
+  - Removed the idle `"TAP SWORD, ARMOR, OR SHIELD FOR STATS & TIER SWAP"` placeholder message box; gear detail stats and clickable `LV.1`–`LV.4` tier switcher chips now appear cleanly only when Sword, Armor, or Shield is tapped.
+  - Stripped excess padding and compacted row/card/footer heights across both `INVENTORY` and `CONTEXT` tabs so the footer stays a single row and the entire Sub-Screen fits cleanly vertically without scrolling.
+
+## [2.0.0-105 / Debug Area Warp Fix Across Menus & World Map] - 2026-12-18
+- **Debug Warp Routing (`src/App.tsx`, `src/components/SettingsModal.tsx`, `src/components/WorldMapOverlay.tsx`, `src/components/SubScreenOverlay.tsx`):**
+  - Added unified `warpToDebugArea` handler in `App.tsx` that resets active cutscene/dialog locks (`cutsceneVM.resetSession()`, `dialogEngine.close()`), sets `currentLevelSlug = 'debug_chamber'` at `(512, 512)`, sets `spatialWorldEngine.activeDomain = 'DEBUG'`, enters gameplay if triggered from the Title Screen, and closes open modals cleanly.
+  - Added missing `WARP: DEBUG AREA` button to `WorldMapOverlay` when `isDebugMode` is active.
+  - Fixed `SettingsModal` (`SELECT`) so `WARP TO DEBUG AREA`, `DEBUG AREA (TEST ROOM)`, `SHADOW CAVE`, `OVERWORLD`, `CASTLE 0x38`, and Dimension quick-warp buttons all clear active cutscene/dialog locks and close the modal immediately after warping; enabled `isDebugMode` / `onToggleDebugMode` / `onWarpToDebug` in Title Screen Settings as well.
+
+## [2.0.0-105 / Single-Screen Spatial Equipment & Inventory Redesign] - 2026-12-18
+- **React Equipment Menu (`src/components/SubScreenOverlay.tsx`):**
+  - Redesigned from a 3-tab modal into a zero-tab, asymmetric two-column spatial pause dashboard floating over the dimmed gameplay viewport (`[Y]` emerald tool matrix + live inspector, `[A]` red `DO` context actions frame, Amber Sacred Realm Rift seals + tracked quest drawer, interactive 4-tier Sword/Armor/Shield selector with `EquipmentSpriteSvg`, and a 4-quadrant Heart Piece Assembler SVG).
+  - Kept unowned tool sockets spoiler-free (no chest location hints) and kept `UNLOCK GEAR` / `DEBUG` strictly gated behind `isDebugMode`.
+
+## [2.0.0-105 / 4-Tier Combat Gear Sprites, Audio & Debug Chests] - 2026-12-18
+- **BEJSON Data (`game_data/raw/` + `public/data/`):**
+  - Added Tier 4 Shield `malice_aegis_shield` (LEGENDARY, `100%` absorption, `75%` knockback resist) to `weapons_combat_registry.105a.bejson` and `items.105.bejson`; updated `ganon_doom_blade` (T4 Sword) accent to `#DE2626` crimson.
+  - Tuned `sword_slash_t1..t4` in `audio_manifest.105a.bejson` for progressively deeper low-pitched `whoosh` sweeps and added `armor_hit_t1..t4` (`ting` -> muffled `thud`).
+  - Placed 3 progressive upgrade chests (`chest_upgrade_sword`, `chest_upgrade_armor`, `chest_upgrade_shield`) in `debug_chamber` (`objects.105.bejson`).
+- **Audio (`src/engine/soundEngine.ts`):** Normalized uppercase BEJSON enums (`SAWTOOTH`, `EXPONENTIAL`, `LOWPASS`) to lowercase, routed `BiquadFilterNode` for oscillator SFX, and wired tier-scaled `playSlashSFX(tier)`, `playSpinAttackSFX(tier)`, and `playArmorImpactSFX(tier)`.
+- **Sprites, Animations & UI (`src/components/EquipmentSpriteSvg.tsx`, `src/components/SubScreenOverlay.tsx`, `src/engine/viewportGearSprites.ts`, `src/engine/viewportEntityRenderer.ts`, `src/engine/viewportHudRenderer.ts`, `src/components/GameViewport.tsx`):**
+  - Escalating 4-tier player sprites & Sub-Screen SVG icons for Swords (culminating in T4 red jagged serrated `Ganon Doom Blade` + jagged slash/spin arcs), Armors (T1 shadow tunic -> T4 horned spiked Sovereign Void armor), and Shields (T1 buckler -> T4 horned Malice Aegis).
+  - Rendered live equipped Sword/Armor/Shield tier sprites in the canvas top HUD bar and wired repeatable progressive upgrade chests in `debug_chamber`.
+
+## [2.0.0-105 / BEJSON_105 Package 165 Sync] - 2026-12-17
+- **Core Library Sync (`boehnenelton/BEJSON_105` `v5.9.25` / Package 165, commit `ab6552d`):**
+  - **TypeScript (`src/lib/Lib_TS/Core/`):** Synced 12 updated Core modules (including `lib_bejson_Core_bejson_path_guard.ts` v1.1.0 symlink traversal guard, `lib_bejson_Core_bejson_errors.ts` `E_SF_*` 86–89 constants, `bejson_core.ts`, `bejson_validators.ts`, `mfdb_core.ts`, `mfdb_validators.ts`, `index.ts`) and added `lib_bejson_Core_bejson_secure_zip.ts`, `node.d.ts`, `tsconfig.json`, and `tests/test_path_guard.ts`.
+  - **JavaScript (`src/lib/lib_js/Core/`):** Synced 8 updated Core modules (`bejson_core.js`, `bejson_errors.js`, `bejson_parse.js`, `bejson_path_guard.js`, `bejson_secure_zip.js`, `bejson_validator.js`, `mfdb_core.js`, `mfdb_validator.js`).
+  - **Python (`src/lib/Lib_PY/Core/`):** Synced 9 updated Core modules and added `lib_bejson_Core_bejson_secure_zip.py` and `tests/test_dist_bundle_parity.py`.
+- **Verification:** `npm run build` (`vite build`), `tsc --noEmit`, `node --check` across JS Core/Gaming/main, `py_compile`, and `python3 Engines/Experimental/Compiler/Compile.py --compile` (38 datasets, 334 records) all passed with exit code `0`.
 
 ## [2.0.0-105 / Package 160] - 2026-12-04
 - **Flask Engine Scope:** Marked `Engines/PY/` as ON HALT across root `README.md`, `Shadow_Link_Awakeing/README.md`, `AGENTS.md`, and `Engines/PY/README.md`. Active parity scoped to React/TS, Vanilla JS, and Experimental Standalone.

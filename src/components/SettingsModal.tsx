@@ -11,6 +11,7 @@ import { X, Key, Tv, Volume2, ShieldCheck, Lock, Wrench } from 'lucide-react';
 import { soundEngine } from '../engine/soundEngine';
 import { bejsonEngine } from '../engine/bejsonEngine';
 import { shadowEngine } from '../lib/lib_bejson_Gaming_shadow_engine';
+import { spatialWorldEngine } from '../lib/lib_bejson_Gaming_spatial_world_engine';
 
 interface Props {
   isOpen: boolean;
@@ -19,6 +20,7 @@ interface Props {
   onToggleCrt: () => void;
   isDebugMode?: boolean;
   onToggleDebugMode?: (enabled: boolean) => void;
+  onWarpToDebug?: () => void;
 }
 
 export const SettingsModal: React.FC<Props> = ({
@@ -27,7 +29,8 @@ export const SettingsModal: React.FC<Props> = ({
   crtEnabled,
   onToggleCrt,
   isDebugMode = false,
-  onToggleDebugMode
+  onToggleDebugMode,
+  onWarpToDebug
 }) => {
   const [activeTab, setActiveTab] = useState<'debug' | 'display' | 'keys'>(
     onToggleDebugMode ? 'debug' : 'display'
@@ -166,9 +169,27 @@ export const SettingsModal: React.FC<Props> = ({
 
                 <div className="bg-black p-2.5 rounded-lg border border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="text-zinc-400 font-mono">ACTIVE REALM:</span>
-                  <span className={`font-bold font-mono ${isDebugMode ? 'text-[#DE2626]' : 'text-white'}`}>
-                    {isDebugMode ? '[DEBUG WORLD] TEST CHAMBER' : '[MAIN WORLD] CAMPAIGN REALM'}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className={`font-bold font-mono ${isDebugMode ? 'text-[#DE2626]' : 'text-white'}`}>
+                      {isDebugMode ? '[DEBUG WORLD] TEST CHAMBER' : '[MAIN WORLD] CAMPAIGN REALM'}
+                    </span>
+                    {isDebugMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onWarpToDebug) {
+                            onWarpToDebug();
+                          } else {
+                            if (onToggleDebugMode) onToggleDebugMode(true);
+                            onClose();
+                          }
+                        }}
+                        className="px-2.5 py-1 bg-[#DE2626] hover:bg-red-700 text-white text-[10px] font-bold font-mono uppercase rounded cursor-pointer transition-colors"
+                      >
+                        WARP TO DEBUG AREA
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -226,21 +247,30 @@ export const SettingsModal: React.FC<Props> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => {
-                        if (onToggleDebugMode) onToggleDebugMode(true);
+                        if (onWarpToDebug) {
+                          onWarpToDebug();
+                        } else {
+                          if (onToggleDebugMode) onToggleDebugMode(true);
+                          onClose();
+                        }
                         setDebugStatusMsg('WARPED -> DEBUG CHAMBER');
                       }}
-                      className="px-3 py-2 text-[10px] font-bold font-mono bg-black text-zinc-200 border border-white/15 hover:border-white/40 rounded-lg cursor-pointer"
+                      className="px-3 py-2 text-[10px] font-bold font-mono bg-[#DE2626] hover:bg-red-700 text-white border border-[#DE2626] rounded-lg cursor-pointer transition-colors"
                     >
-                      DEBUG ROOM
+                      DEBUG AREA (TEST ROOM)
                     </button>
                     <button
                       onClick={() => {
+                        bejsonEngine.dialogEngine.close();
+                        bejsonEngine.cutsceneVM.resetSession();
                         bejsonEngine.currentLevelSlug = 'shadow_cave';
                         bejsonEngine.playerX = 256;
                         bejsonEngine.playerY = 256;
+                        spatialWorldEngine.activeDomain = 'UNDERWORLD';
                         bejsonEngine.cutsceneVM.notifyLevelChanged('shadow_cave');
                         setDebugStatusMsg('WARPED -> SHADOW CAVE');
                         soundEngine.playChimeSFX();
+                        onClose();
                       }}
                       className="px-3 py-2 text-[10px] font-bold font-mono bg-black text-zinc-200 border border-white/15 hover:border-white/40 rounded-lg cursor-pointer"
                     >
@@ -248,12 +278,16 @@ export const SettingsModal: React.FC<Props> = ({
                     </button>
                     <button
                       onClick={() => {
+                        bejsonEngine.dialogEngine.close();
+                        bejsonEngine.cutsceneVM.resetSession();
                         bejsonEngine.currentLevelSlug = 'overworld_grid';
                         bejsonEngine.playerX = 1792;
                         bejsonEngine.playerY = 1808;
+                        spatialWorldEngine.activeDomain = 'OVERWORLD';
                         bejsonEngine.cutsceneVM.notifyLevelChanged('overworld_grid');
                         setDebugStatusMsg('WARPED -> OVERWORLD 8x8');
                         soundEngine.playChimeSFX();
+                        onClose();
                       }}
                       className="px-3 py-2 text-[10px] font-bold font-mono bg-black text-zinc-200 border border-white/15 hover:border-white/40 rounded-lg cursor-pointer"
                     >
@@ -261,12 +295,16 @@ export const SettingsModal: React.FC<Props> = ({
                     </button>
                     <button
                       onClick={() => {
+                        bejsonEngine.dialogEngine.close();
+                        bejsonEngine.cutsceneVM.resetSession();
                         bejsonEngine.currentLevelSlug = 'overworld_grid';
                         bejsonEngine.playerX = 256;
                         bejsonEngine.playerY = 3912;
+                        spatialWorldEngine.activeDomain = 'OVERWORLD';
                         bejsonEngine.cutsceneVM.notifyLevelChanged('overworld_grid');
                         setDebugStatusMsg('WARPED -> CASTLE EXT. (0x38)');
                         soundEngine.playChimeSFX();
+                        onClose();
                       }}
                       className="px-3 py-2 text-[10px] font-bold font-mono bg-black text-white border border-[#DE2626] hover:bg-[#DE2626] rounded-lg cursor-pointer transition-colors"
                     >
@@ -274,15 +312,18 @@ export const SettingsModal: React.FC<Props> = ({
                     </button>
                     <button
                       onClick={() => {
+                        bejsonEngine.dialogEngine.close();
+                        bejsonEngine.cutsceneVM.resetSession();
                         bejsonEngine.currentLevelSlug = 'ganons_tower';
                         bejsonEngine.playerX = 256;
                         bejsonEngine.playerY = 448;
+                        spatialWorldEngine.activeDomain = 'UNDERWORLD';
                         bejsonEngine.cutsceneVM.notifyLevelChanged('ganons_tower');
                         setDebugStatusMsg("WARPED -> GANON'S TOWER");
                         soundEngine.playChimeSFX();
                         onClose();
                       }}
-                      className="col-span-2 px-3 py-2 text-[10px] font-bold font-mono bg-[#DE2626] hover:bg-red-700 text-white border border-[#DE2626] rounded-lg cursor-pointer transition-colors"
+                      className="col-span-2 px-3 py-2 text-[10px] font-bold font-mono bg-black hover:bg-[#DE2626] text-white border border-[#DE2626] rounded-lg cursor-pointer transition-colors"
                     >
                       GANON&apos;S TOWER (CHAMBER OF RIFTS)
                     </button>
@@ -298,9 +339,12 @@ export const SettingsModal: React.FC<Props> = ({
                           disabled={!dim.enabled}
                           onClick={() => {
                             if (!dim.enabled) return;
+                            bejsonEngine.dialogEngine.close();
+                            bejsonEngine.cutsceneVM.resetSession();
                             bejsonEngine.currentLevelSlug = dim.slug;
                             bejsonEngine.playerX = 2048;
                             bejsonEngine.playerY = 2048;
+                            spatialWorldEngine.activeDomain = 'OVERWORLD';
                             bejsonEngine.cutsceneVM.notifyLevelChanged(dim.slug);
                             setDebugStatusMsg(`WARPED -> ${dim.shortLabel}`);
                             soundEngine.playChimeSFX();

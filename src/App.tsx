@@ -20,6 +20,10 @@ import { WorldMapOverlay } from './components/WorldMapOverlay';
 import { FlaskSystemModal } from './components/FlaskSystemModal';
 import { Loader2, Terminal } from 'lucide-react';
 
+import { spatialWorldEngine } from './lib/lib_bejson_Gaming_spatial_world_engine';
+import { screenEffects } from './lib/lib_bejson_Gaming_screen_effects';
+import { vfxEngine } from './lib/lib_bejson_Gaming_vfx_library';
+
 export default function App() {
   console.log("initializing...");
 
@@ -39,27 +43,59 @@ export default function App() {
   const [savedRealWorldSlug, setSavedRealWorldSlug] = useState('shadow_cave');
   const [debugResetNonce, setDebugResetNonce] = useState(0);
 
+  const warpToDebugArea = () => {
+    if (bejsonEngine.currentLevelSlug !== 'debug_chamber') {
+      setSavedRealWorldSlug(bejsonEngine.currentLevelSlug);
+    }
+    setIsDebugMode(true);
+    setActiveDialogue(null);
+    bejsonEngine.dialogEngine.close();
+    bejsonEngine.cutsceneVM.resetSession();
+    bejsonEngine.currentLevelSlug = 'debug_chamber';
+    bejsonEngine.playerX = 512;
+    bejsonEngine.playerY = 512;
+    spatialWorldEngine.activeDomain = 'DEBUG';
+    bejsonEngine.cutsceneVM.notifyLevelChanged('debug_chamber');
+    setIsSettingsOpen(false);
+    setIsSubScreenOpen(false);
+    setIsWorldMapOpen(false);
+    if (!inGame) {
+      setInGame(true);
+      soundEngine.playMusic();
+    }
+    soundEngine.playChimeSFX();
+  };
+
   const handleToggleDebugMode = (enable: boolean) => {
     if (enable) {
       if (!isDebugMode && bejsonEngine.currentLevelSlug !== 'debug_chamber') {
         setSavedRealWorldSlug(bejsonEngine.currentLevelSlug);
       }
       setIsDebugMode(true);
+      setActiveDialogue(null);
+      bejsonEngine.dialogEngine.close();
+      bejsonEngine.cutsceneVM.resetSession();
       bejsonEngine.currentLevelSlug = 'debug_chamber';
       bejsonEngine.playerX = 512;
       bejsonEngine.playerY = 512;
+      spatialWorldEngine.activeDomain = 'DEBUG';
       bejsonEngine.cutsceneVM.notifyLevelChanged('debug_chamber');
       soundEngine.playChimeSFX();
     } else {
       setIsDebugMode(false);
+      setActiveDialogue(null);
+      bejsonEngine.dialogEngine.close();
+      bejsonEngine.cutsceneVM.resetSession();
       const target = (savedRealWorldSlug && savedRealWorldSlug !== 'debug_chamber') ? savedRealWorldSlug : 'shadow_cave';
       bejsonEngine.currentLevelSlug = target;
-      if (target === 'overworld_grid') {
+      if (target === 'overworld_grid' || bejsonEngine.isOverworldLevel(target)) {
         bejsonEngine.playerX = 1792;
         bejsonEngine.playerY = 1808;
+        spatialWorldEngine.activeDomain = 'OVERWORLD';
       } else {
         bejsonEngine.playerX = 256;
         bejsonEngine.playerY = 256;
+        spatialWorldEngine.activeDomain = 'UNDERWORLD';
       }
       bejsonEngine.cutsceneVM.notifyLevelChanged(target);
       soundEngine.playChimeSFX();
@@ -70,6 +106,12 @@ export default function App() {
   useEffect(() => {
     bejsonEngine.dialogEngine.setOnChangeListener((snap) => {
       setSchemaDialog(snap);
+    });
+    vfxEngine.setHostCallbacks({
+      onTriggerShake: (intensity, durationSec) => screenEffects.triggerShake(intensity, durationSec),
+      onTriggerFlash: (colorHex, alpha, durationSec) => screenEffects.triggerFlash(colorHex, alpha, durationSec),
+      onPlayThunderSfx: () => soundEngine.playThunderCrackSFX(),
+      onPlayShockwaveSfx: () => soundEngine.playShockwavePulseSFX()
     });
     bejsonEngine.worldState.setCallbacks({
       onGrantRupees: (amt) => {
@@ -84,9 +126,16 @@ export default function App() {
         shadowEngine.unlockYItem(itemSlug, true);
         soundEngine.playChimeSFX();
       },
+      onTriggerVfx: (vfxSlug, durationSec) => {
+        vfxEngine.playPreset(vfxSlug, durationSec);
+      },
+      onClearVfx: () => {
+        vfxEngine.clearAll();
+      },
       onResetDebugTrials: () => {
         bejsonEngine.worldState.resetToDefaults();
         bejsonEngine.cutsceneVM.resetSession();
+        vfxEngine.clearAll();
         shadowEngine.resetUnlockedYItems();
         setDebugResetNonce(n => n + 1);
       },
@@ -106,6 +155,7 @@ export default function App() {
     });
     return () => {
       bejsonEngine.dialogEngine.setOnChangeListener(null);
+      vfxEngine.clearAll();
     };
   }, []);
 
@@ -168,6 +218,9 @@ export default function App() {
           onClose={() => setIsSettingsOpen(false)}
           crtEnabled={crtEnabled}
           onToggleCrt={() => setCrtEnabled(!crtEnabled)}
+          isDebugMode={isDebugMode}
+          onToggleDebugMode={handleToggleDebugMode}
+          onWarpToDebug={warpToDebugArea}
         />
         <MetaUIModal
           isOpen={isMetaUIOpen}
@@ -201,6 +254,7 @@ export default function App() {
           onOpenSettings={() => setIsSettingsOpen(true)}
           onOpenWorldMap={() => setIsWorldMapOpen(true)}
           isDebugMode={isDebugMode}
+          isModalOpen={isSubScreenOpen || isSettingsOpen || isWorldMapOpen || isMetaUIOpen || isFlaskSystemOpen}
           debugResetNonce={debugResetNonce}
           activeDialogue={activeDialogue}
           schemaDialog={schemaDialog}
@@ -231,13 +285,11 @@ export default function App() {
         isDebugMode={isDebugMode}
         onExitToTitle={() => {
           setIsSubScreenOpen(false);
+          vfxEngine.clearAll();
           soundEngine.stopMusic();
           setInGame(false);
         }}
-        onWarpToDebug={() => {
-          handleToggleDebugMode(true);
-          setIsSubScreenOpen(false);
-        }}
+        onWarpToDebug={warpToDebugArea}
       />
 
       {/* World Map Overlay */}
@@ -245,6 +297,7 @@ export default function App() {
         isOpen={isWorldMapOpen}
         onClose={() => setIsWorldMapOpen(false)}
         isDebugMode={isDebugMode}
+        onWarpToDebug={warpToDebugArea}
       />
 
       {/* Modals */}
@@ -255,6 +308,7 @@ export default function App() {
         onToggleCrt={() => setCrtEnabled(!crtEnabled)}
         isDebugMode={isDebugMode}
         onToggleDebugMode={handleToggleDebugMode}
+        onWarpToDebug={warpToDebugArea}
       />
 
       <MetaUIModal

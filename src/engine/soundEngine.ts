@@ -128,13 +128,13 @@ class SoundEngine {
           uuid: String(getCol(row, 'aud_uuid') || '').trim(),
           slugCode: cleanSlug,
           title: String(getCol(row, 'aud_display_title') || '').trim(),
-          waveform: (String(getCol(row, 'aud_waveform_type') || 'sawtooth').trim() as any),
+          waveform: (String(getCol(row, 'aud_waveform_type') || 'sawtooth').trim().toLowerCase() as any),
           startFreq: Number(getCol(row, 'aud_start_freq_hz') || 440),
           endFreq: Number(getCol(row, 'aud_end_freq_hz') || 440),
-          rampType: (String(getCol(row, 'aud_frequency_ramp_type') || 'linear').trim() as any),
+          rampType: (String(getCol(row, 'aud_frequency_ramp_type') || 'linear').trim().toLowerCase() as any),
           durationMs: Number(getCol(row, 'aud_duration_ms_metric') || 150),
           volumeRatio: Number(getCol(row, 'aud_default_volume_ratio_metric') || 0.5),
-          filterType: (String(getCol(row, 'aud_filter_type') || 'none').trim() as any),
+          filterType: (String(getCol(row, 'aud_filter_type') || 'none').trim().toLowerCase() as any),
           filterCutoffHz: Number(getCol(row, 'aud_filter_cutoff_hz') || 0),
           filterQFactor: Number(getCol(row, 'aud_filter_q_factor') || 1.0),
           noteSequence,
@@ -323,7 +323,16 @@ class SoundEngine {
     gain.gain.setValueAtTime(spec.volumeRatio, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + durSec);
 
-    osc.connect(gain);
+    if (spec.filterType && spec.filterType !== 'none' && spec.filterCutoffHz > 0) {
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = spec.filterType;
+      filter.frequency.setValueAtTime(spec.filterCutoffHz, now);
+      filter.Q.setValueAtTime(spec.filterQFactor || 1.0, now);
+      osc.connect(filter);
+      filter.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
     gain.connect(this.sfxGain);
 
     osc.start(now);
@@ -406,43 +415,156 @@ class SoundEngine {
   }
 
   // --- WRAPPER CONVENIENCE METHODS (DELEGATE TO BEJSON SPECS) ---
-  public playSlashSFX() {
-    if (!this.playSfxBySlug('sword_slash')) {
-      this.initCtx();
-      if (!this.ctx || !this.sfxGain || this.isMuted) return;
-      const now = this.ctx.currentTime;
+  public playSlashSFX(swordTier: number = 1) {
+    const tier = Math.max(1, Math.min(4, Math.round(swordTier || 1)));
+    const slug = `sword_slash_t${tier}`;
+    const playedBejson = this.playSfxBySlug(slug) || this.playSfxBySlug('sword_slash');
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain || this.isMuted) return;
+
+    const now = this.ctx.currentTime;
+    const dur = 0.095 + tier * 0.032; // T1 ~127ms -> T4 ~223ms heavier sweep
+
+    // Filtered air-cleave "whoosh" layer that deepens drastically per tier
+    if (this.noiseBuffer) {
+      const noiseSource = this.ctx.createBufferSource();
+      noiseSource.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      const startCut = tier === 1 ? 2600 : tier === 2 ? 1750 : tier === 3 ? 1100 : 680;
+      const endCut = tier === 1 ? 880 : tier === 2 ? 480 : tier === 3 ? 220 : 105;
+      filter.frequency.setValueAtTime(startCut, now);
+      filter.frequency.exponentialRampToValueAtTime(endCut, now + dur);
+      filter.Q.setValueAtTime(tier >= 3 ? 1.8 : 1.1, now);
+
+      const nGain = this.ctx.createGain();
+      nGain.gain.setValueAtTime(0.02, now);
+      nGain.gain.linearRampToValueAtTime(0.24 + tier * 0.07, now + 0.025);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+      noiseSource.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(this.sfxGain);
+      noiseSource.start(now);
+      noiseSource.stop(now + dur + 0.01);
+    }
+
+    // Sub-weight whoosh punch for higher-tier heavy blades (T3/T4)
+    if (tier >= 3 || !playedBejson) {
       const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(520, now);
-      osc.frequency.exponentialRampToValueAtTime(90, now + 0.14);
-      gain.gain.setValueAtTime(0.45, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.14);
-      osc.connect(gain);
+      osc.type = tier >= 3 ? 'triangle' : 'sawtooth';
+      const fStart = tier === 1 ? 560 : tier === 2 ? 410 : tier === 3 ? 210 : 135;
+      const fEnd = tier === 1 ? 190 : tier === 2 ? 115 : tier === 3 ? 58 : 34;
+      osc.frequency.setValueAtTime(fStart, now);
+      osc.frequency.exponentialRampToValueAtTime(fEnd, now + dur);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(tier === 4 ? 380 : tier === 3 ? 650 : 1800, now);
+      gain.gain.setValueAtTime(tier >= 3 ? 0.34 : 0.4, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(filter);
+      filter.connect(gain);
       gain.connect(this.sfxGain);
       osc.start(now);
-      osc.stop(now + 0.14);
+      osc.stop(now + dur + 0.01);
     }
   }
 
-  public playSpinAttackSFX() {
+  public playSpinAttackSFX(swordTier: number = 1) {
     this.stopChargeSFX();
+    const tier = Math.max(1, Math.min(4, Math.round(swordTier || 1)));
+    this.playSlashSFX(tier);
     if (!this.playSfxBySlug('spin_attack')) {
       this.initCtx();
       if (!this.ctx || !this.sfxGain || this.isMuted) return;
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(220, now);
-      osc.frequency.linearRampToValueAtTime(750, now + 0.12);
-      osc.frequency.exponentialRampToValueAtTime(110, now + 0.35);
-      gain.gain.setValueAtTime(0.55, now);
-      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
-      osc.connect(gain);
+      const pitchMult = tier === 1 ? 1.0 : tier === 2 ? 0.82 : tier === 3 ? 0.64 : 0.48;
+      osc.type = tier >= 3 ? 'sawtooth' : 'square';
+      osc.frequency.setValueAtTime(220 * pitchMult, now);
+      osc.frequency.linearRampToValueAtTime(640 * pitchMult, now + 0.12);
+      osc.frequency.exponentialRampToValueAtTime(75 * pitchMult, now + 0.38);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(tier >= 3 ? 950 : 2200, now);
+      gain.gain.setValueAtTime(0.45, now);
+      gain.gain.exponentialRampToValueAtTime(0.01, now + 0.38);
+      osc.connect(filter);
+      filter.connect(gain);
       gain.connect(this.sfxGain);
       osc.start(now);
-      osc.stop(now + 0.35);
+      osc.stop(now + 0.39);
+    }
+  }
+
+  public playArmorImpactSFX(tunicTier: number = 1) {
+    const tier = Math.max(1, Math.min(4, Math.round(tunicTier || 1)));
+    this.playSfxBySlug(`armor_hit_t${tier}`);
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain || this.isMuted) return;
+    const now = this.ctx.currentTime;
+
+    if (tier === 1) {
+      // T1: High metallic "ting" resonance
+      const ping = this.ctx.createOscillator();
+      const pGain = this.ctx.createGain();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(2150, now);
+      ping.frequency.exponentialRampToValueAtTime(1480, now + 0.11);
+      pGain.gain.setValueAtTime(0.24, now);
+      pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      ping.connect(pGain);
+      pGain.connect(this.sfxGain);
+      ping.start(now);
+      ping.stop(now + 0.125);
+    } else if (tier === 2) {
+      // T2: Mid metallic chainmail clink + dampened body
+      const clink = this.ctx.createOscillator();
+      const cGain = this.ctx.createGain();
+      clink.type = 'triangle';
+      clink.frequency.setValueAtTime(920, now);
+      clink.frequency.exponentialRampToValueAtTime(420, now + 0.11);
+      cGain.gain.setValueAtTime(0.28, now);
+      cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      clink.connect(cGain);
+      cGain.connect(this.sfxGain);
+      clink.start(now);
+      clink.stop(now + 0.125);
+    } else {
+      // T3/T4: Heavy plate dull damped "thud" — no high ting, weighted sub punch
+      const thud = this.ctx.createOscillator();
+      const tFilter = this.ctx.createBiquadFilter();
+      const tGain = this.ctx.createGain();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(tier === 4 ? 130 : 210, now);
+      thud.frequency.exponentialRampToValueAtTime(tier === 4 ? 32 : 52, now + 0.16);
+      tFilter.type = 'lowpass';
+      tFilter.frequency.setValueAtTime(tier === 4 ? 220 : 420, now);
+      tGain.gain.setValueAtTime(tier === 4 ? 0.56 : 0.44, now);
+      tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+      thud.connect(tFilter);
+      tFilter.connect(tGain);
+      tGain.connect(this.sfxGain);
+      thud.start(now);
+      thud.stop(now + 0.175);
+
+      if (this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const nFilter = this.ctx.createBiquadFilter();
+        nFilter.type = 'lowpass';
+        nFilter.frequency.setValueAtTime(tier === 4 ? 260 : 480, now);
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(tier === 4 ? 0.34 : 0.24, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        src.connect(nFilter);
+        nFilter.connect(nGain);
+        nGain.connect(this.sfxGain);
+        src.start(now);
+        src.stop(now + 0.12);
+      }
     }
   }
 
@@ -933,6 +1055,87 @@ class SoundEngine {
         this.currentDroneHz = 0;
       }, 500);
     }
+  }
+
+  public playThunderCrackSFX() {
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain || this.isMuted) return;
+    const now = this.ctx.currentTime;
+
+    // Initial high-voltage lightning snap + rolling thunder noise
+    if (this.noiseBuffer) {
+      const snapSrc = this.ctx.createBufferSource();
+      snapSrc.buffer = this.noiseBuffer;
+      const snapFilter = this.ctx.createBiquadFilter();
+      snapFilter.type = 'bandpass';
+      snapFilter.frequency.setValueAtTime(1600, now);
+      snapFilter.frequency.exponentialRampToValueAtTime(110, now + 0.35);
+      snapFilter.Q.setValueAtTime(1.2, now);
+      const snapGain = this.ctx.createGain();
+      snapGain.gain.setValueAtTime(0.55, now);
+      snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      snapSrc.connect(snapFilter);
+      snapFilter.connect(snapGain);
+      snapGain.connect(this.sfxGain);
+      snapSrc.start(now);
+      snapSrc.stop(now + 0.4);
+
+      // Deep rolling rumble tail
+      const rumbleSrc = this.ctx.createBufferSource();
+      rumbleSrc.buffer = this.noiseBuffer;
+      const rumbleFilter = this.ctx.createBiquadFilter();
+      rumbleFilter.type = 'lowpass';
+      rumbleFilter.frequency.setValueAtTime(220, now + 0.05);
+      rumbleFilter.frequency.exponentialRampToValueAtTime(55, now + 1.25);
+      const rumbleGain = this.ctx.createGain();
+      rumbleGain.gain.setValueAtTime(0.01, now);
+      rumbleGain.gain.linearRampToValueAtTime(0.46, now + 0.14);
+      rumbleGain.gain.exponentialRampToValueAtTime(0.001, now + 1.3);
+      rumbleSrc.connect(rumbleFilter);
+      rumbleFilter.connect(rumbleGain);
+      rumbleGain.connect(this.sfxGain);
+      rumbleSrc.start(now);
+      rumbleSrc.stop(now + 1.32);
+    }
+
+    // Sub-bass pressure thump
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(76, now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + 0.55);
+    subGain.gain.setValueAtTime(0.38, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.6);
+  }
+
+  public playShockwavePulseSFX() {
+    this.initCtx();
+    if (!this.ctx || !this.sfxGain || this.isMuted) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    const filter = this.ctx.createBiquadFilter();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.45);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(980, now);
+    filter.frequency.exponentialRampToValueAtTime(120, now + 0.45);
+
+    gain.gain.setValueAtTime(0.34, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.5);
   }
 }
 

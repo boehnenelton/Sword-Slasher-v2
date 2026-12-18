@@ -10,6 +10,8 @@ import { shadowEngine } from '../lib/lib_bejson_Gaming_shadow_engine';
 import { combatEngine } from '../lib/lib_bejson_Gaming_combat_engine';
 import { screenEffects } from '../lib/lib_bejson_Gaming_screen_effects';
 import { spatialWorldEngine } from '../lib/lib_bejson_Gaming_spatial_world_engine';
+import { vfxEngine } from '../lib/lib_bejson_Gaming_vfx_library';
+import { drawHudGearSlot } from './viewportGearSprites';
 import type { SectorBannerState, WorldObjectEntry } from './viewportTypes';
 
 export interface HudAndAtmosphereParams {
@@ -175,6 +177,9 @@ export function renderHudAndAtmospherePasses(params: HudAndAtmosphereParams): vo
     lastOverworldSectorRef.current = -1;
   }
 
+  // PASS 4.5: WEATHER, STORM LIGHTNING, MIST & REUSABLE CINEMATIC VFX OVERLAY
+  vfxEngine.render(ctx, cW, cH);
+
   // PASS 5 (BG3): OVERLAID CANVAS HUD & SPATIAL COORDINATE TELEMETRY
   if (!hideHud) {
     if (sectorBannerRef.current && sectorBannerRef.current.timer > 0) {
@@ -264,11 +269,19 @@ export function renderHudAndAtmospherePasses(params: HudAndAtmosphereParams): vo
     ctx.fillStyle = '#10b981';
     ctx.fillText(`💎${shadowEngine.rupees}`, 58, 16);
     ctx.fillStyle = '#38bdf8';
-    ctx.fillText(`💣${shadowEngine.bombs}`, 125, 16);
+    ctx.fillText(`💣${shadowEngine.bombs}`, 120, 16);
     ctx.fillStyle = '#f59e0b';
     ctx.fillText(`🏹${shadowEngine.arrows}`, 58, 30);
     ctx.fillStyle = '#eab308';
-    ctx.fillText(`🔑${shadowEngine.smallKeys}`, 125, 30);
+    ctx.fillText(`🔑${shadowEngine.smallKeys}`, 120, 30);
+
+    // Equipped Sword / Armor / Shield Tier Sprites
+    const eqSwordTier = combatEngine.getSwordSpec(shadowEngine.equippedSwordSlug)?.sortOrder ?? 1;
+    const eqTunicTier = combatEngine.getTunicSpec(shadowEngine.equippedTunicSlug)?.sortOrder ?? 1;
+    const eqShieldTier = combatEngine.getShieldSpec(shadowEngine.equippedShieldSlug)?.sortOrder ?? 1;
+    drawHudGearSlot(ctx, 'SWORD', eqSwordTier, 174, 5, 28);
+    drawHudGearSlot(ctx, 'TUNIC', eqTunicTier, 206, 5, 28);
+    drawHudGearSlot(ctx, 'SHIELD', eqShieldTier, 238, 5, 28);
 
     const hearts = combatEngine.hpToHeartBreakdown(bejsonEngine.playerHp, bejsonEngine.playerMaxHp);
     const quarterSym =
@@ -389,6 +402,23 @@ export function renderHudAndAtmospherePasses(params: HudAndAtmosphereParams): vo
     ctx.font = 'bold 8px monospace';
     ctx.fillText(
       `VM ${csTelem.speed}x · F:${csTelem.elapsedFrames} · PC:${csTelem.pc}/${csTelem.totalOps} · ${csTelem.activeOp} · WAIT:${csTelem.waitingMode}`,
+      13,
+      52
+    );
+  }
+
+  const vfxTelem = bejsonEngine.currentLevelSlug === 'debug_chamber' ? vfxEngine.getActiveTelemetry() : null;
+  if (vfxTelem && vfxTelem.activeSlug && !csTelem) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.88)';
+    ctx.fillRect(8, 42, Math.min(cW - 16, 280), 15);
+    ctx.strokeStyle = vfxTelem.isStorming ? '#38bdf8' : '#f59e0b';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(8, 42, Math.min(cW - 16, 280), 15);
+    ctx.fillStyle = vfxTelem.isStorming ? '#7dd3fc' : '#fde047';
+    ctx.font = 'bold 8px monospace';
+    const remTag = vfxTelem.remainingSec > 0 ? ` (${vfxTelem.remainingSec.toFixed(1)}s)` : ' (LOOP)';
+    ctx.fillText(
+      `VFX: ${vfxTelem.displayName.toUpperCase()}${remTag} · ⚡${vfxTelem.lightningCount}`,
       13,
       52
     );

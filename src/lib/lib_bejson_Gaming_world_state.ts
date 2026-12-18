@@ -76,7 +76,9 @@ export interface StateEffectOp {
     | 'COMPLETE_QUEST'
     | 'RUN_CUTSCENE'
     | 'UNLOCK_ITEM'
-    | 'RESET_DEBUG_TRIALS';
+    | 'RESET_DEBUG_TRIALS'
+    | 'TRIGGER_VFX'
+    | 'CLEAR_VFX';
   flag?: string;
   value?: any;
   step?: number;
@@ -88,6 +90,8 @@ export interface StateEffectOp {
   quest_slug?: string;
   cutscene_slug?: string;
   item_slug?: string;
+  vfx_slug?: string;
+  duration_sec?: number;
 }
 
 export interface QuestStageDef {
@@ -136,6 +140,8 @@ export interface StateMutationCallbacks {
   onRunCutscene?: (cutsceneSlug: string) => void;
   onUnlockItem?: (itemSlug: string) => void;
   onResetDebugTrials?: () => void;
+  onTriggerVfx?: (vfxSlug: string, durationSec?: number) => void;
+  onClearVfx?: () => void;
 }
 
 const STORAGE_KEY = 'ss2_bejson_world_state_v3';
@@ -462,6 +468,16 @@ export class WorldStateManager {
       case 'RESET_DEBUG_TRIALS':
         if (this.callbacks.onResetDebugTrials) {
           this.callbacks.onResetDebugTrials();
+        }
+        break;
+      case 'TRIGGER_VFX':
+        if (effect.vfx_slug && this.callbacks.onTriggerVfx) {
+          this.callbacks.onTriggerVfx(effect.vfx_slug, effect.duration_sec);
+        }
+        break;
+      case 'CLEAR_VFX':
+        if (this.callbacks.onClearVfx) {
+          this.callbacks.onClearVfx();
         }
         break;
     }

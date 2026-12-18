@@ -1,0 +1,256 @@
+The Legend of Zelda: A Link to the Past (1991, Super Famicom; 1992, Super Nintendo Entertainment System) established the structural blueprint for 2D action-adventure user interfaces for more than two decades. At the center of that achievement is its pause-triggered Equipment and Item Selection Menu—a five-panel, single-screen spatial dashboard engineered inside the Super Nintendo's 256×224 pixel canvas and 64 KB VRAM ceiling. Rather than burying inventory management behind nested text lists typical of early 1990s console RPGs, Nintendo EAD designed a color-coded, controller-mapped visual matrix that communicates active tools, passive verbs, quest progression, and character gear simultaneously without ever fully obscuring the paused game world.
+In the authentic SNES menu layout above, five distinct dark-filled window boxes float directly over the frozen overworld tilemap: the green-bordered ITEM grid (anchored by the green Y button glyph), the green-bordered Selected Item Preview displaying the active tool (MAGIC POWDER), the gold-bordered PENDANTS tracker, the red-bordered DO action matrix (anchored by the red A button glyph), and the gold-bordered EQUIPMENT showcase displaying Link's sword tier, shield, tunic, and heart-piece progress. Every pixel of this interface reflects a deliberate negotiation between human ergonomics, Super Famicom controller color theory, and 65816 assembly hardware constraints.
+Part I: Equipment and Item Selection Menu UI Design
+1.1 Spatial Architecture and the 256×224 Canvas Budget
+On the Super Nintendo Entertainment System, A Link to the Past operates in standard 256×224 pixel resolution (32×28 tiles of 8×8 pixels each). When the player presses Start, the game transitions into Interface Module 0x0E, freezing world-object updates and sliding the equipment dashboard down over the viewport. Crucially, the menu does not clear the underlying BG1/BG2 playfield to a solid black screen; instead, it leaves narrow 1-tile gutters between the five framed boxes and around the screen perimeter, allowing the player to retain spatial context of the room or overworld screen they just paused.
+The 32×28 tile grid is partitioned into an asymmetric two-column layout:
+| Panel Name | Screen Quadrant | Border Color | Button Anchor | Primary Information Role |
+|---|---|---|---|---|
+| ITEM | Top-Left (Wide) | Green | Y (Green) | 4×5 interactive grid of 20 active equippable tools |
+| Selected Item Preview | Top-Right (Compact) | Green | None (Readout) | Magnified icon + uppercase text name of highlighted item |
+| DO | Bottom-Left (Wide) | Red | A (Red) | Context-sensitive verb readout + 3 passive gear icons |
+| PENDANTS / CRYSTALS | Middle-Right (Square) | Gold / Amber | None (Readout) | Main quest progression tracker (3 Pendants or 7 Crystals) |
+| EQUIPMENT | Bottom-Right (Square) | Gold / Amber | None (Readout) | Passive combat stats (Sword tier, Shield, Mail, Heart Pieces) |
+This asymmetric split solves a classic information-density problem. Interactive selection demands the largest contiguous surface area, so the ITEM grid claims the upper-left quadrant—the natural starting point for left-to-right visual scanning. The DO panel sits directly beneath it, creating a vertical "Inputs and Verbs" column on the left side of the screen. The right column is strictly read-only telemetry: what you are about to equip (top), how far you are in the main quest (middle), and how strong Link currently is (bottom).
+Because the right column never accepts cursor focus, the player's D-pad input is 100% dedicated to navigating the 20-slot ITEM matrix (and, when triggered, the nested 4-slot Bottle sub-menu). There are no tabs to cycle, no secondary pages to flip, and no sub-screens to back out of during combat. Every piece of player state in the entire game—save for the overworld/dungeon map (assigned to X) and the Save/Quit prompt (assigned to Select)—is visible in a single glance.
+1.2 Color-Coded Functional Grammar and Controller Affordance
+One of the most overlooked masterstrokes of A Link to the Past's UI design is its direct visual mapping to the physical Super Famicom controller (and PAL Super Nintendo controller), whose four right-hand face buttons were color-coded:
+ * Y Button (Green): Assigned to the active ITEM slot. Consequently, both the ITEM grid border, the Y glyph inside the upper-left corner of the grid, the active selection cursor ring, and the Selected Item Preview box border are rendered in bright green.
+ * A Button (Red): Assigned to context-sensitive environmental actions (LIFT, READ, TALK, PULL, RUN, SWIM). Accordingly, the DO panel border and the A glyph inside its upper-left corner are rendered in red.
+ * B Button (Yellow): Assigned permanently to the Sword, which never needs to be equipped from the menu.
+ * X Button (Blue): Assigned to the Map overlay (outside the menu) and to opening the Bottle sub-menu (inside the menu).
+When Nintendo of America localized the hardware for North America, the SNES controller replaced the four-color face buttons with two-tone purple and lavender buttons (B/A convex purple, Y/X concave lavender). Even though North American players lost the one-to-one physical plastic color match, the internal color-coding inside the menu remained highly effective as a semantic grouping mechanism:
+ * Green frames always mean "Active Y-Button Tools and Selection."
+ * Red frames always mean "Automatic A-Button Environmental Verbs."
+ * Gold/Amber frames always mean "Permanent Progression and Passive Stat Upgrades."
+This three-color border grammar allows players to parse the hierarchy of the five panels subconsciously within milliseconds of opening the pause screen. Every border is drawn using 8×8 corner and edge tiles with a subtle beveled highlight on the top/left and shadow on the bottom/right, giving each panel a tactile, embossed card aesthetic against the dark interior fill.
+1.3 The 4×5 ITEM Grid: Topology, Slot Assignments, and State Evolution
+The ITEM panel houses a fixed 5-column by 4-row matrix (20 total slots). Every slot corresponds to a permanent spatial coordinate—items never shift positions dynamically when new items are collected. This spatial constancy is critical for muscle memory: after a few hours of play, a player knows without looking that Bombs are always Row 1, Column 3, the Lantern is Row 3, Column 1, and the Magic Mirror is Row 4, Column 2.
+Below is the complete 20-slot canonical topology of the SNES ITEM grid:
+| Row / Col | Column 1 | Column 2 | Column 3 | Column 4 | Column 5 |
+|---|---|---|---|---|---|
+| Row 1 | Bow / Silver Arrows | Boomerang (Blue → Red) | Hookshot | Bombs | Mushroom → Magic Powder |
+| Row 2 | Fire Rod | Ice Rod | Bombos Medallion | Ether Medallion | Quake Medallion |
+| Row 3 | Lantern | Magic Hammer | Shovel → Flute (Ocarina) | Bug-Catching Net | Book of Mudora |
+| Row 4 | Bottles (1–4 Sub-Menu) | Cane of Somaria | Cane of Byrna | Magic Cape | Magic Mirror |
+Design Principles Governing the Grid Topology
+ * Row-Level Semantic Clustering:
+   * Row 1 (Core Physical Projectiles & Early Tools): Ranged and tactile staples acquired early or used constantly (Bow, Boomerang, Hookshot, Bombs, Powder).
+   * Row 2 (Elemental & Screen-Clearing Magic): The two elemental Rods (Fire, Ice) paired side-by-side on the left, followed by the three area-of-effect Medallions (Bombos, Ether, Quake) grouped cleanly across Columns 3–5.
+   * Row 3 (Utility, Exploration & Puzzle Keys): Tools tied to specific world interactions—lighting torches (Lantern), hammering pegs (Hammer), digging/fast-travel (Shovel/Flute), catching creatures (Net), and translating Hylian text (Book of Mudora).
+   * Row 4 (Survival, Late-Game Magic & World Traversal): Bottles sit in the bottom-left anchor position for rapid D-pad corner access, followed by the two late-game Canes (Somaria, Byrna), the Magic Cape, and the Magic Mirror in the bottom-right corner—another high-frequency corner slot for warping between the Dark World and Light World.
+ * In-Place Slot Upgrades and Destructive Replacements:
+   Because the grid is strictly capped at 20 slots, several items share a single cell and mutate in place as the player progresses:
+   * Bow (Row 1, Col 1): Upgrades visually and functionally from standard Arrows to Silver Arrows (via the Pyramid Fairy) without consuming a second slot.
+   * Boomerang (Row 1, Col 2): Upgrades from the Blue Boomerang to the faster, longer-range Red Magical Boomerang (via the Waterfall Fairy Pond).
+   * Mushroom → Magic Powder (Row 1, Col 5): Picking up the Mushroom in the Lost Woods places it in Slot 5. Handing it to the Witch outside her hut permanently replaces the Mushroom with Magic Powder.
+   * Shovel → Flute (Row 3, Col 3): In the original SNES release, digging up the Flute in the Haunted Grove permanently replaces the Shovel in Slot 13. (This was a strict slot-economy compromise; the later Game Boy Advance port retained both items simultaneously.)
+ * Empty-Slot Silhouettes vs. Blank Space:
+   Unlike the PENDANTS panel—which draws faint dark silhouettes for uncollected Pendants to signal how many remain—the ITEM grid leaves uncollected slots completely blank black space. This preserves the sense of discovery: a first-time player does not know in advance whether there are 12 items or 20, or what shapes they will take, until empty black gaps gradually fill in across the 4×5 canvas.
+1.4 Cursor Navigation, Selection Feedback, and Input State Machine
+Navigating the ITEM panel relies on a lightweight, responsive input state machine designed for rapid mid-combat swapping:
+ * Cursor Rendering: The active selection is indicated by a green circular ring (rendered via OAM sprites) drawn around the currently focused 16×16 item icon. In the later GBA version, this green circle was changed to green parentheses.
+ * Skip-Empty Traversal: Pressing Up, Down, Left, or Right on the D-pad does not force the player to step laboriously across empty black slots. The menu's navigation routine scans across the 4×5 array in the requested direction and snaps directly to the next occupied slot, wrapping around row and column edges smoothly.
+ * Immediate Preview Synchronization: Moving the cursor immediately updates the top-right Selected Item Preview box, redrawing the 16×16 icon and printing its uppercase English (or Japanese kana/kanji) name—such as MAGIC POWDER, HOOKSHOT, or FIRE ROD—across two lines of 8×8 font tiles.
+ * Implicit Confirmation on Close: A defining quirk of the SNES menu is that highlighting an item equips it automatically when you press Start (or B/Y depending on context) to close the menu. There is no explicit "Press A to Equip" confirmation step or distinct "Currently Equipped" badge separate from the cursor itself. While this makes experienced speedrun and veteran swaps blazingly fast (Start → D-pad → Start in under half a second), it creates notable onboarding friction for newcomers.
+1.5 The DO Panel: Implicit Verb Exposure and Passive Gear
+The bottom-left red-bordered DO panel is one of Nintendo EAD's cleverest UX solutions for the transition from the 2-button NES controller to the 4-face-button SNES controller.
+In The Legend of Zelda (1986), players only had A (Sword) and B (Item). With the SNES, Nintendo moved the Sword to B and Active Items to Y, freeing up the A button to become a context-sensitive action button—an early precursor to the famous green Context-Sensitive A Button in Ocarina of Time.
+The DO panel serves two simultaneous functions:
+ * Dynamic Verb Roster (Upper Two Rows): It lists up to six uppercase action verbs that Link can perform with the A button:
+   * LIFT.1 (appears after acquiring the Power Glove) → upgrades to LIFT.2 (after acquiring the Titan's Mitt)
+   * READ (always available for signs and tablets)
+   * TALK (always available for NPCs)
+   * PULL (always available for levers, statues, and blocks)
+   * RUN (appears after acquiring the Pegasus Boots)
+   * SWIM (appears after acquiring Zora's Flippers)
+ * Passive Gear Icons (Bottom Row): Directly beneath the verbs sit three dedicated icon slots displaying the physical equipment that unlocks those verbs:
+   * Pegasus Boots (unlocks RUN / dash attack)
+   * Power Glove / Titan's Mitt (unlocks LIFT.1 / LIFT.2 for light and dark boulders)
+   * Zora's Flippers (unlocks SWIM in deep water)
+By pairing the verb (LIFT.2, RUN, SWIM) directly above the object (Mitt, Boots, Flippers) inside a red box labeled with a red A, the UI teaches the player without a single tutorial popup that these items do not need to be equipped to Y—they passively expand what the A button can do in the world.
+1.6 The EQUIPMENT and PENDANTS / CRYSTALS Panels
+The lower two panels on the right side of the screen isolate permanent character progression from moment-to-moment tool selection.
+The PENDANTS / CRYSTALS Panel
+ * Light World Act I: Displays the header PENDANTS above a triangular arrangement of three outlines corresponding to the Pendant of Courage (Green), Pendant of Power (Blue), and Pendant of Wisdom (Red). Uncollected pendants appear as dark dotted silhouettes, providing an immediate macro-goal.
+ * Dark World Act II: Once Link defeats Agahnim and enters the Dark World (and begins rescuing the Maidens), the panel's tilemap dynamically swaps its header to CRYSTALS and switches to a 7-slot hexagonal/arched layout showing collected numbered Crystals versus empty silhouettes.
+The EQUIPMENT Panel
+Divided horizontally by a clean dashed line (------------), this panel houses two tiers of passive combat stats:
+ * Upper Row (Combat Triad):
+   * Sword: Displays the current blade icon alongside a numeric tier indicator (.1 Fighter's Sword, .2 Master Sword, .3 Tempered Sword, .4 Golden Sword).
+   * Shield: Displays the current passive shield (Fighter's Shield → Fire/Red Shield → Mirror Shield).
+   * Mail (Tunic): Displays Link's current armor tunic color (Green Mail → Blue Mail → Red Mail), visually echoing his in-game sprite palette.
+ * Lower Row (Heart Piece Assembler):
+   * Displays a large composite heart icon split into four quadrants. Collecting 1, 2, or 3 Pieces of Heart fills the corresponding quadrants (top-left, bottom-left, top-right) with bright red pixels; collecting the 4th completes the Heart Container, adds a permanent heart to the overworld HUD, and resets the quadrant tracker to empty.
+   * This visual fraction eliminates the need for text like "Heart Pieces: 3/4" and communicates progress universally across all languages.
+1.7 Overworld HUD Coupling and Visual Hierarchy
+The pause menu does not exist in isolation; it is tightly coupled to the Overworld / Dungeon HUD that occupies the top 32 pixels (4 tile rows) of the screen during active gameplay. Understanding how the two screens divide labor explains why the HUD stays remarkably uncluttered:
+ * Left Edge — Magic Meter: A vertical green bar capped with a 1/2 icon once the player receives the Magic Upgrade from the Mad Batter.
+ * Left-Center — Active Y Item Box: A framed square displaying the exact 16×16 sprite currently selected in the pause menu's ITEM grid.
+ * Center — Resource Counters: Three compact numeric counters stacked side-by-side with small 8×8 icons:
+   * Rupees (3 digits, max 999)
+   * Bombs (2 digits, starting max 10, upgradeable to 50)
+   * Arrows (2 digits, starting max 30, upgradeable to 70)
+   * (Inside dungeons, a 4th icon for Small Keys appears to the right of Arrows.)
+ * Right — - LIFE - Meter: Two rows of up to 10 Heart Containers each (20 maximum), displaying full, half, and empty hearts.
+Notice what is deliberately omitted from the gameplay HUD:
+ * There is no button prompt showing which button swings the Sword (B) or which button opens the Menu (Start).
+ * There is no A button verb indicator on the gameplay screen (unlike Ocarina of Time and later 3D entries).
+ * There is no mini-map during gameplay (requiring a dedicated press of X).
+This minimalist HUD keeps over 85% of the 256×224 viewport open for exploration and combat, offloading all secondary telemetry into the instant-access pause menu.
+1.8 UX Critique, Usability Testing Findings, and SNES-to-GBA Evolution
+While A Link to the Past's menu was revolutionary in 1991, modern UX usability studies reveal clear friction points for players encountering the game without a printed 1992 instruction manual:
+Key Usability Friction Points Identified in Modern Testing
+ * Zero Button Discovery for Opening the Menu: New players playing on modern platforms (such as Nintendo Switch Online) frequently press every face button and shoulder button before discovering that Start (+) opens the inventory.
+ * Ambiguous Equip State: Because there is no explicit "Equipped" frame separate from the green cursor—and no confirmation sound or prompt when pressing A—first-time players often press A expecting to equip or use an item (like drinking a Potion directly from the inventory) and do not realize their selection took effect until they close the menu.
+ * Unlabeled Magic Bar and 1/2 Modifier: Without prior Zelda knowledge, new testers misinterpret the vertical green bar and 1/2 symbol as "1 out of 2 tries" or stamina rather than Magic Power and halved magic consumption.
+ * No Item Descriptions or Effects: The top-right preview panel shows only the item's name (e.g., MAGIC POWDER, CANE OF BYRNA), offering zero tooltip text explaining what the item does or whether it consumes Magic.
+ * Single-Slot Active Bottleneck: Because only the Y button holds an active tool, dungeons requiring frequent switching between the Hookshot, Bombs, Lantern, and Bow force repeated Start → D-pad → Start interruptions.
+Evolution in the Game Boy Advance Port (2002)
+When Nintendo and Flagship ported A Link to the Past to the Game Boy Advance (240×160 resolution—narrower and significantly shorter vertically than the SNES's 256×224), they had to redesign both the HUD and the Equipment Menu:
+ * HUD Rearrangement: The - LIFE - header was removed to save vertical pixels, and the active secondary item box was moved to the opposite side next to the Heart Meter. Maxed-out counters for Rupees, Bombs, and Arrows turned yellow to signal capacity clearly.
+ * Flat Bottle Display: Instead of hiding all four Bottles behind a single icon that opened a sub-menu, the GBA inventory displayed each of the four Bottles individually on the main screen.
+ * Dual Shovel and Flute Retention: The GBA port fixed the SNES's destructive slot overwrite, allowing Link to keep both the Shovel and the Flute in the inventory simultaneously.
+ * Cursor Redesign: The green circular selection ring was replaced with green parentheses flanking the selected icon to improve readability on the smaller, lower-contrast LCD screen.
+Part II: The Bottle Subsystem and Nested Sub-Menu Architecture
+2.1 Acquisition and World Integration
+A Link to the Past introduced the Empty Bottle—a reusable container mechanic that became one of the most iconic staples of the entire Zelda franchise. Exactly four Bottles exist in Hyrule, each rewarding a different style of player exploration:
+| Bottle # | Location | Acquisition Method | Design Lesson Taught |
+|---|---|---|---|
+| Bottle 1 | Kakariko Village Square | Purchased from the Bottle Merchant on a carpet for 100 Rupees | Early Rupee economy sink; rewards village exploration |
+| Bottle 2 | Kakariko Tavern | Enter via the hidden rear door north of the tavern and open the chest | Environmental spatial awareness; roofs and back alleys hide secrets |
+| Bottle 3 | Under the Stone Bridge (East of Lake Hylia) | Swim north under the bridge using Zora's Flippers and speak to the sleeping camper | Rewards backtracking with passive DO abilities |
+| Bottle 4 | Dark World Blacksmith's House → Desert Thief | Carry the locked purple chest from the Dark World to the silent man in the Light World desert entrance (requires Titan's Mitt) | Cross-world parallel geography and escort mechanics |
+Acquiring at least one Bottle also gates the Bug-Catching Net (obtained from the sick boy in Kakariko Village), creating a direct mechanical dependency between Bottle ownership and live-creature capture.
+2.2 Nested Sub-Menu UI Mechanics
+On the SNES, fitting four independent Bottles onto the 4×5 ITEM grid would have consumed 20% of the entire inventory matrix. Nintendo EAD solved this by engineering the menu's only nested sub-menu:
+ * Collapsed Single-Slot Representation: All four Bottles are represented by a single icon in Row 4, Column 1 of the ITEM grid. The icon displayed in that slot dynamically mirrors the contents of whichever Bottle is currently set as active (e.g., an empty glass bottle, a red liquid potion, a glowing fairy, or a bee).
+ * Sub-Menu Expansion (X Button): When the green cursor highlights the Bottle slot in Row 4, Column 1, pressing X triggers an in-place sub-menu popup (tracked in RAM at $0206 as a sub-state progress indicator inside Interface Module 0x0E).
+ * Four-Bottle Horizontal Selector: A compact overlay frame opens directly above/over the Bottle slot displaying all owned Bottles (up to four) side by side, each showing its exact contents sprite.
+ * Selection and Return: The player taps Left/Right to highlight the desired Bottle, and pressing X (or Start) locks that Bottle index as the active Bottle for the Y button and collapses the sub-menu.
+From a UI architecture standpoint, this nested popup was an elegant workaround for 16-bit tilemap constraints, though it introduced a hidden input discovery issue: the menu never explicitly displays a "Press X: Select Bottle" prompt, relying on the game's instruction manual or player experimentation to reveal how to switch between the four containers.
+2.3 Bottle Content State Machine and Hidden Interactions
+In SRAM, each of the four Bottles occupies a single byte ($7EF35C through $7EF35F), where the byte value encodes both ownership and current contents:
+ * 0x00 — Bottle not yet obtained
+ * 0x01 — Mushroom (unused/internal state)
+ * 0x02 — Empty Bottle
+ * 0x03 — Red Potion (restores all Hearts)
+ * 0x04 — Green Potion (restores full Magic Meter)
+ * 0x05 — Blue Potion (restores both all Hearts and full Magic Meter)
+ * 0x06 — Fairy (restores 7 Hearts when used manually, or auto-triggers on lethal damage when Link's hearts hit zero)
+ * 0x07 — Bee (attacks nearby enemies upon release)
+ * 0x08 — Good Bee / Golden Bee (sparkling bee hidden inside the Ice Rod cave statue; persists significantly longer in combat, can be sold to the Bottle Merchant for 100 Rupees, and tracks the real Agahnim during his illusion boss fight)
+Notable Emergent Bottle Mechanics
+ * Automatic Revival Interrupt: Unlike Potions, which require the player to open the menu, select the Bottle, close the menu, and press Y, a bottled Fairy hooks directly into Link's death state machine. Before triggering the Game Over sequence, the engine loops through the four Bottle bytes ($7EF35C–$7EF35F); if any byte equals 0x06, it resets that byte to 0x02 (Empty), spawns a swirling Fairy sprite over Link, and refills 7 Hearts automatically.
+ * The Bottle Merchant Barter & Fish Delivery: While not stored in a bottle, the Kakariko Bottle Merchant also serves as an interactive world-item sink—buying a bottled Golden Bee for 100 Rupees, and rewarding the player with a shower of rupees, bombs, arrows, and magic if they carry the flopping fish from the drained swamp dam all the way up to his carpet.
+Part III: Shops, Spatial Commerce, and the Rupee Economy
+3.1 Spatial Shop UI vs. Menu-Driven RPG Commerce
+True to Takashi Tezuka's philosophy that "no one wants to do physical things like pushing and pulling by selecting them from a menu", A Link to the Past completely rejects traditional JRPG shop menus (scrolling text lists with "Buy / Sell / Equip" sub-screens). Instead, every shop in Hyrule uses a diegetic, spatial walk-up UI:
+ * Physical Counter Display: Up to three items sit physically on a wooden counter or floor display inside the shop room (such as Red Potions, Hearts, Bombs, Arrows, Shields, or the 10-Bomb pack).
+ * Floating Pixel Price Tags: Directly beneath each item sprite, white pixel numerals display the exact Rupee cost (e.g., 30, 50, 120, 500).
+ * Direct Collision Purchase: To buy an item, Link walks up to the counter and presses A (or walks directly into the item's trigger box). The shopkeeper immediately deducts the Rupees, plays the acquisition fanfare, and hands over the item.
+UX Trade-Offs of Spatial Shops
+Modern UX testing highlights both the charm and the friction of this approach:
+ * Strength: Zero menu overhead; players immediately recognize prices and spatial layout without navigating text lists.
+ * Weakness (No Inspection or Confirmation): Walking up to an unfamiliar item—such as a Red, Green, or Blue Medicine in the Witch's Magic Shop—provides no description of what the item does before purchase, and no "Are you sure you want to buy this?" confirmation dialog. First-time players routinely buy a potion or shield accidentally without knowing its function.
+Specialized Commerce Variants
+ * The Witch's Magic Shop: Sells Red (120), Green (60), and Blue (160) Potions, but strictly validates whether Link owns an Empty Bottle (0x02) before allowing the transaction.
+ * Pond of Happiness (Upgrade Shop): Located on an island in Lake Hylia, this cave replaces counter shopping with a Rupee Donation Dialog (offering choices to throw in 5 or 20 Rupees at a time). Every 100 Rupees donated unlocks a permanent upgrade choice between +5 Bomb Capacity (up to 50) or +5 Arrow Capacity (up to 70).
+ * Mysterious Pond (Waterfall Fairy): Accepts thrown inventory items (Blue Boomerang, Fighter's Shield, Empty Bottle) via a text prompt and returns upgraded versions (Red Boomerang, Red Shield, or a free potion refill) if the player answers honestly.
+3.2 Rupee Denominations, Caps, and Counter Animation
+After being absent from Zelda II: The Adventure of Link, Rupees returned in A Link to the Past with the standardized color-coded denomination system that defined the series going forward:
+| Rupee Type | Sprite Color | Value | Primary Sources |
+|---|---|---|---|
+| Green Rupee | Green | 1 Rupee | Bushes, pots, weak enemies |
+| Blue Rupee | Blue | 5 Rupees | Tougher enemies, buried patches, dungeon pots |
+| Red Rupee | Red | 20 Rupees | Hidden rooms, minibosses, chests, digging spots |
+| Chest Bundles | Chest / Special | 50, 100, or 300 Rupees | Treasure chests, bombable secret caves, thief hideouts |
+The 999 Cap and Dual-Register Rolling Counter
+In the original NES The Legend of Zelda, Link's wallet was capped at 255 Rupees due to a single unsigned 8-bit byte (0x00–0xFF). On the 16-bit SNES, A Link to the Past expanded the Rupee counter to a 16-bit integer capped at 999 Rupees (matching the 3-digit width of the HUD counter).
+A subtle piece of game-feel engineering lies in how the engine stores Rupees across two separate 16-bit SRAM/WRAM values:
+ * Actual Rupee Balance ($7EF360–$7EF361): Updated instantaneously the exact frame Link touches a Rupee or makes a purchase.
+ * Displayed Rupee Balance ($7EF362–$7EF363): Increments or decrements by 1 Rupee per frame (or every few frames) until it catches up to the Actual Balance, triggering a crisp metallic chime on each tick.
+This dual-register design guarantees that opening a 300-Rupee chest feels tactile and celebratory—the odometer visibly rolls upward for several seconds—while ensuring that if the player immediately enters a shop or saves and quits mid-roll, the game never loses track of their true financial balance.
+Part IV: Mini-Games and Risk-Reward Loops
+Mini-games in A Link to the Past function as both Rupee sinks and Rupee generators, while gating specific Pieces of Heart to incentivize participation across both the Light World and Dark World.
+4.1 The Treasure Chest Games (Light World & Dark World)
+ * Kakariko / Village of Outcasts 16-Chest Game (Dark World): For 30 Rupees, Link enters a room containing 16 identical treasure chests and may open 2 chests. Prizes include Rupees (1, 5, 20), Arrows, Bombs, or a Piece of Heart. Internally, the contents are not pre-assigned to specific chest coordinates when you enter the room—instead, the game rolls a weighted RNG table at the moment you open a chest, making every chest statistically identical.
+ * 3-Chest Gamble (Light World / Dark World): For 20 Rupees (Light World) or 30 Rupees (Dark World), Link picks 1 of 3 chests. One chest holds a large Rupee payout (such as 50 or 100 Rupees), while the others yield a single Green Rupee or consolation prize.
+4.2 The Shooting Gallery (Archery Mini-Game)
+Located in the Dark World Village of Outcasts, the Shooting Gallery charges 20 Rupees for 5 Arrows to hit moving targets across a scrolling gallery. Its scoring math hides one of the game's neatest secret mechanics:
+ * Standard Progressive Multiplier: Each consecutive successful hit scales exponentially—paying out 4, 9, 16, 32, and 64 Rupees for hits 1 through 5 (a total of 125 Rupees across a clean sweep, or 124 depending on sequence rounding).
+ * Hidden Same-Target Jackpot: If the player manages to land all 5 arrows on the exact same moving target, the fifth hit overrides the standard 64-Rupee payout and awards 99 Rupees—an exceptionally tight timing feat.
+4.3 The Digging Game and Kakariko Race
+ * Dark World Digging Game: South of the Village of Outcasts, a merchant charges 80 Rupees for 30 seconds with a Shovel inside an enclosed field. Every dug hole rolls a random prize (Green/Blue/Red Rupees, Bombs, Hearts, or a Piece of Heart). To prevent infinite bad luck, the engine tracks your dig count across attempts and guarantees the Piece of Heart within a bounded number of digs if it hasn't dropped naturally.
+ * Kakariko Dash Race: Starting from the southern edge of Kakariko Village, Link races against a 15-second clock to reach the finish line outside the Haunted Grove using the Pegasus Boots—directly testing mastery of the DO panel's RUN mechanic to earn a Piece of Heart.
+Part V: Development History, Source Code, and Memory Architecture
+5.1 Nintendo EAD Development Lineage and Design Philosophy
+The Legend of Zelda: A Link to the Past was developed by Nintendo Entertainment Analysis & Development (EAD) under Producer Shigeru Miyamoto and Director Takashi Tezuka. Following the side-scrolling RPG experiment of Zelda II: The Adventure of Link (1987)—on which Tezuka had worked as a writer while directing Super Mario Bros. 3—the team returned to the top-down perspective of the 1986 original.
+Several foundational design decisions shaped the game's UI and equipment architecture:
+ * Anti-Menu Real-Time Philosophy: Dating back to the original 1986 design sessions, Tezuka and Miyamoto deliberately rejected command-based RPG menus for physical actions. Pushing blocks, pulling levers, lifting stones, and opening doors had to happen seamlessly in real time via direct button input—which directly birthed the DO panel's passive verb design.
+ * Global Appeal and Readability: The team redesigned Link to look more mature and heroic to appeal to international audiences. Likewise, the Equipment Menu leaned heavily on universal iconography (heart quadrants, sword/shield/tunic silhouettes, color-coded frames) so that localization across Japanese, English, French, and German required minimal layout restructuring.
+ * Expanded Cartridge Capacity: Originally planned for an 8-megabit ROM, A Link to the Past became one of the first SNES titles to utilize a full 8-megabit (1 MB) LoROM cartridge (double the size of Super Mario World's 4-megabit ROM), giving the team the headroom to store both Light and Dark Worlds, uncompressed UI graphics, and rich 65816 assembly routines for smooth menu transitions.
+5.2 Original 65816 Assembly Source Tree and Localization Pipeline
+Preserved archival analysis of Nintendo's original 65816 assembly source repositories reveals how A Link to the Past was engineered and maintained across regions. Rather than maintaining a single unified codebase with external string tables, Nintendo managed parallel regional source worktrees:
+ * Japanese Ver3 Branch: Uses a mixed naming convention—z00_* modules for core game logic, maps, enemies, title/file-select (z00_title.asm), ending choreography (z00_ending.asm), and message decoding (z00_msge0.asm), alongside tl_* / tl1_* front-end modules and compiled data tables (ENNO.DAT, KUSA.DAT, SHI.COL, msg.DAT).
+ * US NES_Ver2 and PAL (English, French, German) Branches: Predominantly use a uniform zel_* module naming scheme (zel_hud.asm, etc.) and retain intermediate .rel object files alongside linked .hex, .lnk, .map, .sym, and .cnf build artifacts.
+Build-Time Safety and Text Pipelines
+Analysis of the Japanese bin and com support directories uncovers a surprisingly disciplined 1991 build pipeline:
+ * Post-Link Bank-Boundary Verification: Because the SNES LoROM memory map divides cartridge ROM into strict 32 KB banks ($8000–$FFFF), crossing a bank boundary silently would crash the game. Nintendo ran a dedicated post-link validation tool that checked every module's end address against the next module's start address, flagged overlapping ranges, and halted builds if any module spilled across a bank edge.
+ * Scripted Message Compilation: All dialogue, shop prompts, and item acquisition text lived as human-editable .txt files containing inline control tokens for text pacing, line breaks, color changes, and window triggers. A dedicated converter packed those .txt scripts into compact binary .DAT banks, which z00_msge0.asm decoded into VRAM tilemap buffers on the fly at runtime.
+5.3 SNES PPU/VRAM Rendering and WRAM/SRAM Inventory Map
+To understand how the Equipment Menu opens and closes at a locked 60 frames per second without corrupting the overworld graphics, one must examine how A Link to the Past exploits the SNES PPU (Picture Processing Unit) Mode 1 architecture:
+Hardware Layer Partitioning (SNES BG Mode 1)
+In SNES Mode 1, the PPU provides three simultaneous tilemap background layers plus 128 hardware sprites (OAM):
+ * BG1 (4bpp, 16 colors per tile): Primary overworld ground / dungeon floor and interactive tiles.
+ * BG2 (4bpp, 16 colors per tile): Secondary parallax layer, dungeon upper levels, water/canopy overlays, or dark-room lighting masks.
+ * BG3 (2bpp, 4 colors per tile, High Priority): Dedicated exclusively to the HUD, Dialogue Boxes, and the Pause/Equipment Menu.
+Because BG3 uses 2 bits per pixel (4 colors per palette slot, with 8 palette slots available for BG3), it consumes half the VRAM bandwidth of a 4bpp layer while offering crisp, high-contrast color combinations (Green/White/Black for ITEM, Red/White/Black for DO, Gold/White/Black for EQUIPMENT).
+V-Blank DMA and Menu Slide Mechanics
+On the SNES, VRAM (64 KB), OAM (544 bytes), and CGRAM palette memory (512 bytes) cannot be written freely while the electron beam is drawing the screen; writes must occur strictly during V-Blank (vertical blanking interval) via General Purpose DMA (GP-DMA) ports ($2116–$2119 for VRAM, $420B for DMA trigger).
+When the player presses Start:
+ * The main game loop switches its master module index ($10) to 0x0E (Interface Module) and sub-module ($11) to the menu-open sequence.
+ * The engine prepares the 5-panel menu tilemap in Work RAM (WRAM) by reading the player's current inventory flags from SRAM ($7EF340–$7EF37F), inserting the appropriate 16×16 item icons, sword/shield/mail sprites, verb strings (LIFT.1/LIFT.2, RUN, SWIM), and pendant/crystal states.
+ * During V-Blank, GP-DMA transfers the prepared BG3 tilemap into VRAM.
+ * Instead of snapping onto screen instantaneously, the menu smoothly scrolls vertically into view by adjusting the BG3 Vertical Scroll Register (BG3VOFS) over several consecutive frames while keeping BG1 and BG2 frozen beneath it.
+ * The green circular selection cursor and certain colorful item icons that require more than 4 colors (exceeding BG3's 2bpp limit) are composited cleanly on top using OAM hardware sprites (4bpp, 16 colors).
+Canonical SRAM Inventory Memory Map ($7EF340–$7EF37F)
+Every single item, upgrade, bottle, rupee, and progression flag rendered in the Equipment Menu is stored contiguously in battery-backed SRAM (mirrored in WRAM Bank $7E starting at $7EF340):
+| Memory Address | Size | UI Panel Rendered | Values & Functional Meaning |
+|---|---|---|---|
+| $7EF340 | 1 Byte | ITEM (R1, C1) | Bow state (0x00 None, 0x01 Bow, 0x02 Bow+Arrows, 0x03 Silver Bow, 0x04 Silver+Arrows) |
+| $7EF341 | 1 Byte | ITEM (R1, C2) | Boomerang (0x00 None, 0x01 Blue, 0x02 Red) |
+| $7EF342 | 1 Byte | ITEM (R1, C3) | Hookshot (0x00 None, 0x01 Owned) |
+| $7EF343 | 1 Byte | ITEM (R1, C4) + HUD | Current Bomb Count (0x00–0x32 / 0–50) |
+| $7EF344 | 1 Byte | ITEM (R1, C5) | Mushroom / Magic Powder (0x01 Mushroom, 0x02 Magic Powder) |
+| $7EF345–$7EF349 | 5 Bytes | ITEM (Row 2) | Fire Rod, Ice Rod, Bombos, Ether, Quake (0x00 / 0x01) |
+| $7EF34A–$7EF34E | 5 Bytes | ITEM (Row 3) | Lantern, Hammer, Shovel/Flute (0x01 Shovel, 0x02 Flute, 0x03 Active Flute), Net, Book |
+| $7EF34F | 1 Byte | ITEM (R4, C1) | Active Bottle Index (0x01–0x04, or 0x00 if no bottles) |
+| $7EF350–$7EF353 | 4 Bytes | ITEM (R4, C2–C5) | Cane of Somaria, Cane of Byrna, Magic Cape, Magic Mirror |
+| $7EF354 | 1 Byte | DO Panel | Power Glove (0x01 → LIFT.1) / Titan's Mitt (0x02 → LIFT.2) |
+| $7EF355 | 1 Byte | DO Panel | Pegasus Boots (0x01 → RUN) |
+| $7EF356 | 1 Byte | DO Panel | Zora's Flippers (0x01 → SWIM) |
+| $7EF357 | 1 Byte | Internal / EQUIPMENT | Moon Pearl (0x01 prevents Bunny transformation in Dark World) |
+| $7EF359 | 1 Byte | EQUIPMENT | Sword Tier (0x01 Fighter, 0x02 Master, 0x03 Tempered, 0x04 Golden) |
+| $7EF35A | 1 Byte | EQUIPMENT | Shield Tier (0x01 Fighter, 0x02 Fire/Red, 0x03 Mirror) |
+| $7EF35B | 1 Byte | EQUIPMENT | Armor / Mail Tier (0x00 Green, 0x01 Blue, 0x02 Red) |
+| $7EF35C–$7EF35F | 4 Bytes | Bottle Sub-Menu | Contents of Bottles 1 through 4 (0x02 Empty through 0x08 Good Bee) |
+| $7EF360–$7EF361 | 2 Bytes | HUD (Internal) | Actual Rupee Total (16-bit little-endian, capped at 999) |
+| $7EF362–$7EF363 | 2 Bytes | HUD (Visual) | Displayed Rupee Counter (ticks toward $7EF360 each frame) |
+| $7EF36B | 1 Byte | EQUIPMENT | Heart Pieces (0x00–0x03 quadrants) |
+| $7EF36C–$7EF36D | 2 Bytes | HUD - LIFE - | Max Health Capacity and Current Health (in 1/8th heart units) |
+| $7EF36E | 1 Byte | HUD Magic Bar | Current Magic Power (0x00–0x80) |
+| $7EF374 | 1 Byte | PENDANTS Panel | Bitfield for the 3 Pendants |
+| $7EF37A | 1 Byte | CRYSTALS Panel | Bitfield for the 7 Maidens' Crystals |
+| $7EF37B | 1 Byte | HUD Magic Cap | Magic Consumption Modifier (0x00 Normal, 0x01 1/2 Magic) |
+This linear, byte-aligned SRAM layout explains why the menu's rendering loop is so fast: to populate the 4×5 ITEM grid, the 65816 CPU simply steps sequentially from $7EF340 to $7EF353 using an indexed loop (X register from 0 to 19), checks whether each byte is non-zero, and indexes into a static ROM lookup table of 2×2 tile descriptors and palette attributes.
+5.4 Modern Reverse-Engineering: The snesrev/zelda3 C Reimplementation
+In 2022, the open-source snesrev/zelda3 project achieved a landmark milestone in retro-game preservation: a complete, playable reverse-engineering of A Link to the Past into roughly 70,000 to 80,000 lines of clean C code (src/hud.c, src/hud.h, etc.), drawing heavily on community 65816 disassemblies such as Spannerism's Japanese disassembly.
+Frame-by-Frame Verification and UI Modernization
+Rather than acting as a black-box emulator, snesrev/zelda3 reimplements the game's original assembly routines natively in C while retaining an optimized LakeSnes-derived PPU and DSP layer. Its most remarkable engineering feature is lockstep verification: when launched alongside a user-provided ROM, the executable runs the original 65816 machine code and the new C implementation side-by-side, comparing the entire RAM state after every single frame to guarantee bit-for-bit behavioral parity.
+Because the menu and HUD logic is cleanly isolated in src/hud.c and src/hud.h, zelda3 directly addresses several of the original 1991 SNES UI constraints while preserving the authentic pixel art:
+ * Instant Quick-Item Switching: Adds shoulder-button (L/R) item cycling directly during gameplay, eliminating the need to pause into the 4×5 ITEM menu just to swap between frequently used tools.
+ * Expanded 9,999 Rupee Wallet: A configurable hud.h option expands the HUD's 3-digit Rupee counter to 4 digits (9,999 max), removing the 999 cap without breaking the HUD layout.
+ * Widescreen and 240p Support: Extends the viewport beyond the original 256×224 bounds while keeping the five-panel Equipment Menu cleanly centered over the expanded playfield.
+Architectural Takeaway
+Examined across hardware registers, 65816 assembly modules, and player ergonomics, The Legend of Zelda: A Link to the Past's Equipment and Item Selection Menu succeeds because it treats UI layout as spatial game design. By tying green and red borders directly to the Super Famicom's Y and A buttons, separating interactive tools from read-only progression telemetry, exposing passive abilities as explicit DO verbs, compressing four Bottles into a single expandable corner slot, and offloading commerce to diegetic walk-up counters, Nintendo EAD created a zero-scroll dashboard that remains immediately legible more than three decades after its 1991 debut.
